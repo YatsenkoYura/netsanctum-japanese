@@ -35,6 +35,13 @@ _PRICES = (
     "ろっぴゃく:六百 はっぴゃく:八百 せん:千 にせん:二千 さんぜん:三千 はっせん:八千 いちまん:一万 "
     "ななせん:七千 ななまん:七万 じゅうまん:十万"
 )
+# Months, hours as a span and times: the readings that differ from the plain number are spelled out.
+_COUNTED = (
+    "いちがつ:一月 にがつ:二月 さんがつ:三月 しがつ:四月 ごがつ:五月 ろくがつ:六月 しちがつ:七月 "
+    "はちがつ:八月 くがつ:九月 じゅうがつ:十月 じゅういちがつ:十一月 じゅうにがつ:十二月 "
+    "いちじかん:一時間 にじかん:二時間 さんじかん:三時間 よじかん:四時間 ごじかん:五時間 "
+    "にかい:二回 さんかい:三回 よんかい:四回 ごかい:五回 にしゅうかん:二週間 さんしゅうかん:三週間"
+)
 _VERB_TAILS = ("ます", "ました", "ません", "ませんでした", "ましょう", "ながら", "たい", "たくない", "たかった")
 # Dictionary ending: the kana of its "i" row, of its "a" row, and the て form.
 _GODAN = {
@@ -54,19 +61,19 @@ def _forms(word: Word):
             base = (kana[:-2], written[:-2])
             yield base
         elif kana == "くる":
-            yield from (("くる", "来る"), ("こない", "来ない"), ("こなくて", "来なくて"))
+            yield from (("くる", "来る"), *(("こ" + tail, "来" + tail) for tail in ("ない", "なくて", "なければ", "なくても")))
             stems, te, base = [("き", "来")], ("きて", "来て"), ("", "")
         elif polite == kana[:-1] + "ます":
             stems, te, base = [("", "")], ("て", "て"), (kana[:-1], written[:-1])
             yield kana, written
-            for tail in ("ない", "なかった", "なくて", "ないで"):
+            for tail in ("ない", "なかった", "なくて", "ないで", "なければ", "なくては", "なくても"):
                 yield base[0] + tail, base[1] + tail
         else:
             i, a, te_tail = _GODAN[kana[-1]]
             base = (kana[:-1], written[:-1])
             stems, te = [(i, i)], (te_tail, te_tail)
             yield kana, written
-            for tail in ("ない", "なかった", "なくて", "ないで"):
+            for tail in ("ない", "なかった", "なくて", "ないで", "なければ", "なくては", "なくても"):
                 yield base[0] + a + tail, base[1] + a + tail
         for reading, shown in stems:
             for tail in _VERB_TAILS:
@@ -101,6 +108,7 @@ def _table() -> dict[str, str]:
     for pairs, counter, sign in ((_NUMBERS, "じ", "時"), (_PRICES, "えん", "円")):
         for reading, shown in (pair.split(":") for pair in pairs.split()):
             table[reading + counter] = shown + sign
+    table.update(pair.split(":") for pair in _COUNTED.split())
     return {kana: written for kana, written in table.items() if kana != written}
 
 

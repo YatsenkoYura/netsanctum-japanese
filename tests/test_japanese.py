@@ -331,7 +331,9 @@ class ExampleTests(unittest.TestCase):
             # The stem: a verb or adjective may appear in another form, 勉強する as 勉強 します.
             kana = to_hiragana(words[key].kana)
             stem = kana[:-2] if kana.endswith("する") else kana[:-1]
-            self.assertIn(stem, to_hiragana(reading).replace(" ", ""), key)
+            # 来る changes its stem: きました has no く.
+            found = stem in to_hiragana(reading).replace(" ", "") or key in words_in(reading)
+            self.assertTrue(found, key)
             self.assertTrue(translation, key)
 
 
