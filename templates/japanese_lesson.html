@@ -17,6 +17,34 @@
 </div>
 {% endmacro %}
 
+{% macro task(exercise, index) %}
+    <li class="border border-zinc-800 bg-zinc-950 p-3" data-index="{{ index }}" data-type="{{ exercise.type }}" {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
+      <p class="text-sm text-zinc-200">{{ index + 1 }}. {{ exercise.question }}</p>
+      {% if exercise.ja %}<p class="jp mt-2 whitespace-pre-line text-white" lang="ja">{{ exercise.ja }}</p>{% endif %}
+      {% if exercise.type == "choice" %}
+      <div class="mt-2 flex flex-wrap gap-2">
+        {% for option in exercise.options %}<button type="button" data-answer="{{ option }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400">{{ option }}</button>{% endfor %}
+      </div>
+      {% elif exercise.type == "order" %}
+      <div class="jp-small mt-2 min-h-8 border-b border-zinc-700 pb-1 text-white" lang="ja" data-line></div>
+      <div class="mt-2 flex flex-wrap gap-2">
+        {% for tile in exercise.options %}<button type="button" data-tile="{{ tile }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400" lang="ja">{{ tile }}</button>{% endfor %}
+      </div>
+      <div class="mt-2 flex gap-2 font-mono text-xs uppercase">
+        <button type="button" data-check class="border border-zinc-700 px-3 py-1 text-teal-400">Проверить</button>
+        <button type="button" data-reset class="px-3 py-1 text-zinc-500">Сначала</button>
+      </div>
+      {% else %}
+      {% if exercise.type == "listen" %}<button type="button" data-say="{{ exercise.answers[0] }}" class="hidden mt-2 border border-zinc-700 px-3 py-1 text-sm text-zinc-300">🔊 Слушать</button>{% endif %}
+      <form class="mt-2 flex gap-2" autocomplete="off">
+        <input class="min-w-0 flex-1 border border-zinc-700 bg-black jp-small px-3 py-1 text-white" autocapitalize="off" spellcheck="false" aria-label="Ответ">
+        <button type="submit" class="border border-zinc-700 px-3 font-mono text-xs uppercase text-teal-400">Проверить</button>
+      </form>
+      {% endif %}
+      <p class="mt-2 text-sm" role="status" data-verdict></p>
+    </li>
+{% endmacro %}
+
 {% block content %}
 <article class="mx-auto max-w-3xl py-4">
   <a href="/japanese" class="font-mono text-xs uppercase text-zinc-500 hover:text-teal-400">‹ {{ course.title }}</a>
@@ -109,36 +137,26 @@
   {% if lesson.exercises %}
   {{ heading("Упражнения") }}
   <p class="mt-2 text-xs text-zinc-500">Писать можно каной, латиницей (watashi wa…) или как набирает японская клавиатура, с кандзи.</p>
-  <ol class="mt-3 space-y-2" id="exercises" data-lesson="{{ lesson.id }}">
-    {% for exercise in lesson.exercises %}
-    <li class="border border-zinc-800 bg-zinc-950 p-3" data-index="{{ loop.index0 }}" data-type="{{ exercise.type }}" {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
-      <p class="text-sm text-zinc-200">{{ loop.index }}. {{ exercise.question }}</p>
-      {% if exercise.ja %}<p class="jp mt-2 whitespace-pre-line text-white" lang="ja">{{ exercise.ja }}</p>{% endif %}
-      {% if exercise.source %}<p class="mt-1 text-xs text-zinc-600">{{ exercise.source }}</p>{% endif %}
-      {% if exercise.type == "choice" %}
-      <div class="mt-2 flex flex-wrap gap-2">
-        {% for option in exercise.options %}<button type="button" data-answer="{{ option }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400">{{ option }}</button>{% endfor %}
-      </div>
-      {% elif exercise.type == "order" %}
-      <div class="jp-small mt-2 min-h-8 border-b border-zinc-700 pb-1 text-white" lang="ja" data-line></div>
-      <div class="mt-2 flex flex-wrap gap-2">
-        {% for tile in exercise.options %}<button type="button" data-tile="{{ tile }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400" lang="ja">{{ tile }}</button>{% endfor %}
-      </div>
-      <div class="mt-2 flex gap-2 font-mono text-xs uppercase">
-        <button type="button" data-check class="border border-zinc-700 px-3 py-1 text-teal-400">Проверить</button>
-        <button type="button" data-reset class="px-3 py-1 text-zinc-500">Сначала</button>
-      </div>
-      {% else %}
-      {% if exercise.type == "listen" %}<button type="button" data-say="{{ exercise.answers[0] }}" class="hidden mt-2 border border-zinc-700 px-3 py-1 text-sm text-zinc-300">🔊 Слушать</button>{% endif %}
-      <form class="mt-2 flex gap-2" autocomplete="off">
-        <input class="min-w-0 flex-1 border border-zinc-700 bg-black jp-small px-3 py-1 text-white" autocapitalize="off" spellcheck="false" aria-label="Ответ">
-        <button type="submit" class="border border-zinc-700 px-3 font-mono text-xs uppercase text-teal-400">Проверить</button>
-      </form>
-      {% endif %}
-      <p class="mt-2 text-sm" role="status" data-verdict></p>
-    </li>
+  <div id="exercises" data-lesson="{{ lesson.id }}">
+    <ol class="mt-3 space-y-2">
+      {% for exercise in lesson.exercises if not exercise.source %}{{ task(exercise, loop.index0) }}{% endfor %}
+    </ol>
+    {# Textbook drills come last in the file, so their numbers follow on. #}
+    {% set drills = lesson.exercises|selectattr("source")|list %}
+    {% if drills %}
+    <h3 class="mt-6 text-sm font-bold text-zinc-200">Тренировки из учебника: {{ drills|length }}</h3>
+    <p class="mt-1 text-xs text-zinc-500">Посмотрите образец и отвечайте так же. Открывайте по одной.</p>
+    {% for source, group in drills|groupby("source") %}
+    <details class="mt-3 border border-zinc-800 bg-zinc-950">
+      <summary class="cursor-pointer px-3 py-2 text-xs text-zinc-500">{{ source }} · {{ group|length }}</summary>
+      <p class="jp-small whitespace-pre-line border-t border-zinc-800 px-3 py-2 text-zinc-300" lang="ja">{{ group[0].model }}</p>
+      <ol class="space-y-2 p-2">
+        {% for exercise in group %}{{ task(exercise, lesson.exercises.index(exercise)) }}{% endfor %}
+      </ol>
+    </details>
     {% endfor %}
-  </ol>
+    {% endif %}
+  </div>
   <p class="mt-3 text-sm text-zinc-400" id="score"></p>
   {% if lesson.exercises|selectattr("source")|list %}
   <p class="mt-2 text-xs text-zinc-600">Задания с пометкой «Konomi» взяты из учебника Emiko Konomi,
@@ -183,7 +201,7 @@
       verdict.textContent = result.correct ? `✓ Верно: ${result.expected}` : `✗ Правильный вариант: ${result.expected}`;
       verdict.style.color = result.correct ? '#2dd4bf' : '#f87171';
       if (result.correct) right.add(item.dataset.index); else right.delete(item.dataset.index);
-      document.getElementById('score').textContent = `Верно: ${right.size} из ${list.querySelectorAll(':scope > li:not(.hidden)').length}`;
+      document.getElementById('score').textContent = `Верно: ${right.size} из ${list.querySelectorAll('li[data-index]:not(.hidden)').length}`;
     } catch (error) {
       verdict.textContent = 'Не получилось проверить. Обновите страницу.';
     }

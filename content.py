@@ -57,6 +57,8 @@ class Exercise(_Strict):
     ja: str = ""
     # The textbook an adapted task comes from; its licence asks for the credit to be shown.
     source: str = ""
+    # The worked example of a drill; tasks of one source share it.
+    model: str = ""
     options: tuple[str, ...] = ()
     answers: tuple[str, ...] = Field(min_length=1)
     # Asks about a listening passage, so it needs the voice as well.
