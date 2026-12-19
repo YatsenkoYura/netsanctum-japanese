@@ -110,60 +110,6 @@ def romaji_to_hiragana(text: str) -> str:
     return "".join(result)
 
 
-def _units(hiragana: str):
-    position = 0
-    while position < len(hiragana):
-        size = 2 if hiragana[position : position + 2] in _READINGS else 1
-        yield hiragana[position : position + size]
-        position += size
-
-
-def _word_to_cyrillic(word: str) -> str:
-    result, double = "", False
-    for unit in _units(to_hiragana(word)):
-        if unit == "っ":
-            double = True
-            continue
-        if unit == "ー":
-            result += result[-1:]
-            continue
-        reading = _READINGS.get(unit, (unit, unit))[1]
-        if double:
-            reading = reading[0] + reading
-            double = False
-        if unit == "い" and result.endswith(("а", "э", "о", "у")):
-            reading = "й"
-        elif unit == "う" and result.endswith(("о", "ё")):
-            reading = "о"
-        elif reading[0] in "аиуэояюё" and result.endswith("н"):
-            result += "ъ"
-        elif reading[0] in "бпм" and result.endswith("н"):
-            result = result[:-1] + "м"
-        result += reading
-    return result
-
-
-# Words whose spelling and sound part ways; particles are written as separate words.
-_SPOKEN = {
-    "は": "ва", "へ": "э", "を": "о", "では": "дэ ва", "には": "ни ва",
-    "こんにちは": "конничива", "こんばんは": "комбанва", "です": "дэс",
-}  # fmt: skip
-
-
-def transcribe(text: str) -> str:
-    """Polivanov transcription of spaced kana: ``わたし は`` -> ``ватаси ва``."""
-    words = []
-    for word in text.split():
-        core = word.rstrip("。、？！?!.,")
-        tail = word[len(core) :].translate(str.maketrans("。、？！", ".,?!"))
-        spoken = _SPOKEN.get(core) or _word_to_cyrillic(core)
-        # The final vowel of the polite ending is not heard.
-        if core.endswith("ます"):
-            spoken = spoken.removesuffix("у")
-        words.append(spoken + tail)
-    return " ".join(words)
-
-
 _IGNORED = str.maketrans("", "", " 　。、？！?!.,・「」~〜")
 
 

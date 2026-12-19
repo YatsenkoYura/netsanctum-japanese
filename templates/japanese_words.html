@@ -1,4 +1,5 @@
 {% extends module_base|default("base.html") %}
+{% from "japanese_ja.html" import ja %}
 {% block title %}Слова N5 — NetSanctum{% endblock %}
 
 {% block content %}
@@ -14,8 +15,7 @@
       {% for word in words %}
       <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2">
         <span class="w-6">{{ word.picture }}</span>
-        <span class="jp text-white" lang="ja">{{ word.written }}</span>
-        {% if word.kana != word.written %}<span class="jp-small text-zinc-400" lang="ja">{{ word.kana }}</span>{% endif %}
+        {{ ja(word.written, word.hiragana, "jp text-white") }}
         <span class="text-sm text-zinc-300">{{ word.meaning }}</span>
         <button type="button" data-say="{{ word.kana }}" class="hidden ml-auto text-sm" aria-label="Слушать">🔊</button>
       </li>

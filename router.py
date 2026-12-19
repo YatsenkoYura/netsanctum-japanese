@@ -17,7 +17,7 @@ from app.modules.japanese.decks import (
     load_spellings,
     load_words,
 )
-from app.modules.japanese.kana import matches, transcribe
+from app.modules.japanese.kana import matches, to_hiragana
 from app.modules.japanese.schemas import CardAnswer, CardResult, CardView, ExerciseAnswer, NextCard, Verdict
 
 router = APIRouter()
@@ -53,6 +53,10 @@ def _card_view(card: Card, new: bool) -> CardView:
         name: "" if name in hidden else getattr(card, name)
         for name in ("front", "picture", "reading", "meaning", "topic", "speak")
     }
+    # A word is read on request, and in hiragana: the page shows it after a tap on the word.
+    if card.id.startswith("read:"):
+        reading = to_hiragana(card.reading)
+        values["reading"] = "" if reading == card.front else reading
     if typed and card.id.startswith(("hiragana:", "katakana:")):
         values["speak"] = ""
     return CardView(id=card.id, typed=typed, new=new, **values)
@@ -160,7 +164,6 @@ async def japanese_lesson(
     words = [
         {
             "word": word,
-            "transcription": transcribe(word.kana),
             "started": f"read:{word.key}" in started,
         }
         for word in lesson_words().get(lesson_id, ())

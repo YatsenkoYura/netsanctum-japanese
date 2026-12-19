@@ -72,10 +72,26 @@
 
   const grade = known => send({ known }).then(next).catch(fail);
 
+  // Word and kanji readings stay hidden until the word itself is tapped.
+  function reading() {
+    const tap = /^(read|kanji):/.test(card.id) && card.reading;
+    el('front').classList.toggle('underline', Boolean(tap));
+    el('front').classList.toggle('decoration-dotted', Boolean(tap));
+    el('front').classList.toggle('cursor-pointer', Boolean(tap));
+    show('reading', tap ? '' : card.reading);
+  }
+
+  el('front').addEventListener('click', () => {
+    if (card && el('front').classList.contains('cursor-pointer')) {
+      show('reading', el('reading').textContent ? '' : card.reading);
+    }
+  });
+
   function reveal() {
     show('front', card.front);
     show('picture', card.picture);
-    show('reading', card.reading);
+    // A reading already opened by a tap stays.
+    if (!el('reading').textContent) reading();
     show('meaning', card.meaning);
     sayButton(card.speak);
   }
@@ -83,6 +99,7 @@
   function selfGraded() {
     // Comprehension: the Japanese is the question, everything else the answer.
     show('front', card.front);
+    reading();
     button('Показать ответ', () => {
       reveal();
       el('buttons').replaceChildren();
@@ -95,7 +112,7 @@
     show('label', 'новая карточка · ' + card.topic);
     show('front', card.front);
     show('picture', card.picture);
-    show('reading', card.reading);
+    reading();
     sayButton(card.speak);
     window.japaneseSpeech.say(card.speak);
     // With a picture the translation waits for a tap; without one it is shown at once.
@@ -118,6 +135,7 @@
   }
 
   async function next() {
+    el('front').classList.remove('underline', 'decoration-dotted', 'cursor-pointer');
     for (const name of ['label', 'picture', 'front', 'reading', 'meaning', 'verdict']) show(name, '');
     el('buttons').replaceChildren();
     el('form').classList.add('hidden');

@@ -44,6 +44,12 @@ class Word:
     # Other answers that mean the same.
     also: tuple[str, ...] = ()
 
+    @property
+    def hiragana(self) -> str:
+        """The reading in hiragana, or nothing when the word is written so already."""
+        reading = kana.to_hiragana(self.kana)
+        return "" if reading == self.written else reading
+
 
 def _lines(name: str):
     for line in (CONTENT_DIR / "n5" / name).read_text(encoding="utf-8").splitlines():

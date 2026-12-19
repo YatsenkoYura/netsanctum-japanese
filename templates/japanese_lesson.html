@@ -1,4 +1,5 @@
 {% extends module_base|default("base.html") %}
+{% from "japanese_ja.html" import ja %}
 {% block title %}{{ lesson.title }} — NetSanctum{% endblock %}
 
 {% macro heading(text) %}
@@ -11,8 +12,7 @@
 
 {% macro phrase(item) %}
 <div class="mt-3 border-l-2 border-zinc-700 pl-3">
-  <div class="text-zinc-200"><span class="jp" lang="ja">{{ item.ja }}</span>{{ say(item.ja) }}</div>
-  <div class="text-xs text-zinc-500">{{ item.transcription }}</div>
+  <div class="text-zinc-200">{{ ja(item.ja, item.hiragana, "jp") }}{{ say(item.ja) }}</div>
   <details><summary class="cursor-pointer text-xs text-zinc-600">перевод</summary><div class="text-sm text-zinc-300">{{ item.ru }}</div></details>
 </div>
 {% endmacro %}
@@ -72,9 +72,7 @@
       {% for item in words %}
       <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2">
         <span class="w-6">{{ item.word.picture }}</span>
-        <span class="jp text-white" lang="ja">{{ item.word.written }}</span>
-        {% if item.word.kana != item.word.written %}<span class="jp-small text-zinc-400" lang="ja">{{ item.word.kana }}</span>{% endif %}
-        <span class="text-xs text-zinc-500">{{ item.transcription }}</span>
+        {{ ja(item.word.written, item.word.hiragana, "jp text-white") }}
         <span class="text-sm text-zinc-300">{{ item.word.meaning }}</span>
         <button type="button" data-say="{{ item.word.kana }}" class="hidden ml-auto text-sm" aria-label="Слушать">🔊</button>
       </li>
@@ -105,8 +103,7 @@
   <ul class="mt-3 divide-y divide-zinc-800 border border-zinc-800 bg-zinc-950">
     {% for item in lesson.vocabulary %}
     <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2">
-      <span class="jp text-white" lang="ja">{{ item.ja }}</span>
-      <span class="text-xs text-zinc-500">{{ item.transcription }}</span>
+      {{ ja(item.ja, item.hiragana, "jp text-white") }}
       <span class="text-sm text-zinc-300">{{ item.ru }}</span>
       <button type="button" data-say="{{ item.ja }}" class="hidden ml-auto text-sm" aria-label="Слушать">🔊</button>
     </li>

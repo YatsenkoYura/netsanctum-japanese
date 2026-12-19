@@ -10,7 +10,7 @@ from app.core.database import Base
 from app.modules.japanese import services, srs
 from app.modules.japanese.content import find_lesson, load_courses
 from app.modules.japanese.decks import lesson_words, load_decks, load_spellings, load_words
-from app.modules.japanese.kana import matches, transcribe
+from app.modules.japanese.kana import matches
 from app.modules.japanese.models import JapaneseCard, JapaneseLessonProgress
 
 # Hiragana, katakana and the long vowel mark.
@@ -90,11 +90,12 @@ class KanaTests(unittest.TestCase):
             self.assertTrue(matches(typed, (answer,), spellings), typed)
         self.assertFalse(matches("飲んで", ("たべて",), spellings))
 
-    def test_transcription_follows_the_sound(self):
-        self.assertEqual("ватаси ва гакусэй дэс.", transcribe("わたし は がくせい です。"))
-        self.assertEqual("гаккоо э", transcribe("がっこう へ"))
-        self.assertEqual("самбяку", transcribe("さんびゃく"))
-        self.assertEqual("табэмас", transcribe("たべます"))
+    def test_a_hint_is_given_only_where_the_writing_differs(self):
+        words = {word.written: word.hiragana for word in load_words()}
+
+        self.assertEqual("たべる", words["食べる"])
+        self.assertEqual("こーひー", words["コーヒー"])
+        self.assertEqual("", words["これ"])
 
 
 class ContentTests(unittest.TestCase):

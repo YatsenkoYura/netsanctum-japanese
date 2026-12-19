@@ -2,7 +2,7 @@
 
 ``course.json`` describes the level; every file in ``lessons/`` is one lesson,
 ordered by file name. Japanese text is written in kana with spaces between words
-and particles; the transcription is derived from it.
+and particles.
 """
 
 import json
@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.modules.japanese.kana import transcribe
+from app.modules.japanese.kana import to_hiragana
 
 CONTENT_DIR = Path(__file__).resolve().parent / "content"
 
@@ -27,8 +27,10 @@ class Phrase(_Strict):
     ru: str
 
     @property
-    def transcription(self) -> str:
-        return transcribe(self.ja)
+    def hiragana(self) -> str:
+        """The line in hiragana only, or nothing when it is written so already."""
+        converted = to_hiragana(self.ja)
+        return "" if converted == self.ja else converted
 
 
 class Theory(_Strict):

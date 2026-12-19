@@ -1,0 +1,8 @@
+{# A Japanese word or line. Where it has kanji or katakana, a tap shows it in hiragana; nothing is shown before that. #}
+{% macro ja(text, hint, classes) -%}
+{% if hint -%}
+<details class="inline-block align-baseline"><summary class="cursor-pointer list-none underline decoration-dotted underline-offset-4"><span class="{{ classes }}" lang="ja">{{ text }}</span></summary><span class="jp-small block text-zinc-400" lang="ja">{{ hint }}</span></details>
+{%- else -%}
+<span class="{{ classes }}" lang="ja">{{ text }}</span>
+{%- endif %}
+{%- endmacro %}
