@@ -9,13 +9,14 @@
 {% macro kana_map(deck_id, title) %}
 {% set item = decks[deck_id] %}
 <a href="/japanese/study/{{ deck_id }}" class="block border border-zinc-800 bg-zinc-950 p-3 hover:border-teal-400">
-  <span class="flex items-baseline justify-between font-mono text-xs uppercase">
+  <span class="flex flex-wrap items-baseline justify-between gap-x-2 font-mono text-xs uppercase">
     <span class="font-bold text-zinc-200">{{ title }}</span>
     <span class="{% if item.due %}text-teal-400{% else %}text-zinc-600{% endif %}">{{ item.started }}/{{ item.deck.cards|length }}{% if item.due %} · повторить {{ item.due }}{% endif %}</span>
   </span>
-  <span class="mt-2 grid grid-cols-5 gap-1" lang="ja">
+  {# Columns are the consonant rows, as Japanese charts print them: five lines high. #}
+  <span class="mt-2 grid grid-flow-col grid-rows-5 gap-0.5" lang="ja">
     {% for row in kana_maps[deck_id] %}{% for sign, state in row %}
-    <span class="jp-small flex aspect-square items-center justify-center {% if not sign %}bg-transparent{% elif state == 'known' %}bg-teal-400 text-black{% elif state == 'learning' %}border border-teal-400 text-teal-400{% else %}bg-zinc-900 text-zinc-600{% endif %}">{{ sign }}</span>
+    <span class="flex h-7 items-center justify-center text-sm {% if not sign %}bg-transparent{% elif state == 'known' %}bg-teal-400 text-black{% elif state == 'learning' %}border border-teal-400 text-teal-400{% else %}bg-zinc-900 text-zinc-500{% endif %}" style="font-family: var(--jp-font, sans-serif)">{{ sign }}</span>
     {% endfor %}{% endfor %}
   </span>
   <span class="mt-2 block text-ui-10 text-zinc-600">Заливка — знаете, рамка — учите. Ещё {{ item.deck.cards|length - 46 }} знаков с ゛ и сочетаний — в колоде.</span>
@@ -24,9 +25,9 @@
 
 {% block content %}
 <div class="mx-auto max-w-3xl py-4">
-  <div class="flex items-end justify-between gap-3 border-b border-zinc-800 pb-3">
+  <div class="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-b border-zinc-800 pb-3">
     <div class="flex items-end gap-3">
-      <span class="jp-big leading-none text-white" lang="ja">日本語</span>
+      <span class="jp text-4xl leading-none text-white" lang="ja" style="font-size: 2.25rem">日本語</span>
       <span class="pb-1 font-mono text-xs uppercase text-zinc-500">японский · N5</span>
     </div>
     <span class="flex gap-3 pb-1 font-mono text-xs uppercase">
@@ -39,7 +40,7 @@
     <a href="/japanese/study/today" class="flex flex-col justify-between border-2 border-teal-400 bg-zinc-950 p-4 hover:bg-zinc-900">
       <span class="font-mono text-xs font-black uppercase text-teal-400">Заниматься сегодня ›</span>
       <span class="mt-3 flex items-end gap-2">
-        <span class="text-5xl font-black leading-none text-white">{{ today.due + today.new }}</span>
+        <span class="text-4xl font-black leading-none text-white sm:text-5xl">{{ today.due + today.new }}</span>
         <span class="pb-1 text-sm text-zinc-400">карточек</span>
       </span>
       <span class="mt-2 font-mono text-xs text-zinc-500">повторить {{ today.due }} · новых {{ today.new }}</span>
@@ -53,9 +54,9 @@
         {% if word.status == "hard" %}<span class="text-red-400">трудное</span>{% endif %}
       </span>
       <span class="mt-2 flex items-center gap-3">
-        {% if word.word.picture %}<span class="text-5xl">{{ word.word.picture }}</span>{% endif %}
-        <span>
-          {{ ja(word.word.shown, word.word.hiragana, "jp-big leading-none text-white") }}
+        {% if word.word.picture %}<span class="shrink-0 text-4xl">{{ word.word.picture }}</span>{% endif %}
+        <span class="min-w-0" style="font-size: {{ 2.75 if word.word.shown|length <= 3 else [1.5, 8.5 / word.word.shown|length]|max|round(2) }}rem">
+          {{ ja(word.word.shown, word.word.hiragana, "leading-tight text-white") }}
           <details class="mt-1"><summary class="cursor-pointer text-xs text-zinc-600">значение</summary><span class="text-sm text-zinc-300">{{ word.word.meaning }}</span></details>
         </span>
       </span>
@@ -74,7 +75,7 @@
     <div class="border border-zinc-800 bg-zinc-950 p-2"><span class="block text-2xl font-black text-white"><span id="streak" data-days='{{ stats.days|tojson }}'>0</span> 🔥</span><span class="text-zinc-500" id="streak-label">дней подряд</span></div>
   </div>
   <div class="mt-2 border border-zinc-800 bg-zinc-950 p-3">
-    <span class="flex items-baseline justify-between font-mono text-xs uppercase text-zinc-500"><span>Последние 4 недели</span><span>за сутки придёт: {{ stats.coming }}</span></span>
+    <span class="flex flex-wrap items-baseline justify-between gap-x-2 font-mono text-xs uppercase text-zinc-500"><span>Последние 4 недели</span><span>за сутки придёт: {{ stats.coming }}</span></span>
     <span class="mt-2 grid grid-cols-7 gap-1" id="calendar"></span>
     {% if stats.coming >= 50 %}<span class="mt-2 block text-xs text-zinc-500">Повторений много — новые слова пока будут приходить реже.</span>{% endif %}
   </div>
@@ -101,7 +102,7 @@
   <div class="mt-3 grid gap-2 sm:grid-cols-2">
     {% for deck_id in ("words", "write") %}{% set item = decks[deck_id] %}
     <a href="/japanese/study/{{ deck_id }}" class="block border border-zinc-800 bg-zinc-950 p-3 hover:border-teal-400">
-      <span class="flex items-baseline justify-between gap-2">
+      <span class="flex flex-wrap items-baseline justify-between gap-x-2">
         <span class="text-sm font-bold text-zinc-200">{{ "👁️" if deck_id == "words" else "✍️" }} {{ item.deck.title }}</span>
         <span class="shrink-0 font-mono text-xs {% if item.due %}text-teal-400{% else %}text-zinc-600{% endif %}">повторить {{ item.due }} · новых {{ item.new }}</span>
       </span>
@@ -124,10 +125,12 @@
     {% for block in blocks[course.level] %}
     <details class="mt-4 border border-zinc-800 bg-zinc-950"{% if next_lesson in block|map(attribute=1)|list or (not next_lesson and loop.last) %} open{% endif %}>
       {% set done = block|map(attribute=1)|selectattr("id", "in", completed)|list|length %}
-      <summary class="flex cursor-pointer items-center justify-between gap-3 px-3 py-2">
-        <span class="font-mono text-xs font-bold uppercase text-zinc-300">Блок {{ loop.index }} <span class="text-zinc-600">· уроки {{ block[0][0] }}–{{ block[-1][0] }}</span></span>
-        <span class="flex gap-1 text-base">{% for number, lesson in block %}<span class="{% if lesson.id not in completed %}opacity-40{% endif %}" title="{{ lesson.title }}">{{ lesson.icon }}</span>{% endfor %}</span>
-        <span class="shrink-0 font-mono text-xs {% if done == block|length %}text-teal-400{% else %}text-zinc-600{% endif %}">{{ done }}/{{ block|length }}</span>
+      <summary class="cursor-pointer px-3 py-2">
+        <span class="flex items-baseline justify-between gap-3">
+          <span class="font-mono text-xs font-bold uppercase text-zinc-300">Блок {{ loop.index }} <span class="text-zinc-600">· уроки {{ block[0][0] }}–{{ block[-1][0] }}</span></span>
+          <span class="shrink-0 font-mono text-xs {% if done == block|length %}text-teal-400{% else %}text-zinc-600{% endif %}">{{ done }}/{{ block|length }}</span>
+        </span>
+        <span class="mt-1 flex flex-wrap gap-1 text-base">{% for number, lesson in block %}<span class="{% if lesson.id not in completed %}opacity-40{% endif %}" title="{{ lesson.title }}">{{ lesson.icon }}</span>{% endfor %}</span>
       </summary>
       <ol class="grid gap-2 border-t border-zinc-800 p-2 sm:grid-cols-2">
         {% for number, lesson in block %}

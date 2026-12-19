@@ -52,7 +52,14 @@
     return node;
   }
 
-  function show(name, text) { el(name).textContent = text || ''; }
+  function show(name, text) {
+    el(name).textContent = text || '';
+    // A long word shrinks to the screen rather than breaking in the middle.
+    if (name === 'front') {
+      const length = (text || '').length;
+      el('front').style.fontSize = length > 3 ? `min(calc(4.5rem * var(--jp-scale, 1)), ${Math.floor(80 / length)}vw)` : '';
+    }
+  }
   // A sentence from the lessons; kanji open their reading on a tap, as in the lessons.
   function example(pieces, translation) {
     const box = el('example');
