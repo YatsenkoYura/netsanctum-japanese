@@ -1,99 +1,169 @@
 {% extends module_base|default("base.html") %}
+{% from "japanese_ja.html" import ja, pieces %}
 {% block title %}Японский — NetSanctum{% endblock %}
+
+{% macro bar(done, total) -%}
+<span class="mt-1 block h-1 w-full bg-zinc-800"><span class="block h-1 bg-teal-400" style="width: {{ (100 * done / total)|round|int if total else 0 }}%"></span></span>
+{%- endmacro %}
+
+{% macro kana_map(deck_id, title) %}
+{% set item = decks[deck_id] %}
+<a href="/japanese/study/{{ deck_id }}" class="block border border-zinc-800 bg-zinc-950 p-3 hover:border-teal-400">
+  <span class="flex items-baseline justify-between font-mono text-xs uppercase">
+    <span class="font-bold text-zinc-200">{{ title }}</span>
+    <span class="{% if item.due %}text-teal-400{% else %}text-zinc-600{% endif %}">{{ item.started }}/{{ item.deck.cards|length }}{% if item.due %} · повторить {{ item.due }}{% endif %}</span>
+  </span>
+  <span class="mt-2 grid grid-cols-5 gap-1" lang="ja">
+    {% for row in kana_maps[deck_id] %}{% for sign, state in row %}
+    <span class="jp-small flex aspect-square items-center justify-center {% if not sign %}bg-transparent{% elif state == 'known' %}bg-teal-400 text-black{% elif state == 'learning' %}border border-teal-400 text-teal-400{% else %}bg-zinc-900 text-zinc-600{% endif %}">{{ sign }}</span>
+    {% endfor %}{% endfor %}
+  </span>
+  <span class="mt-2 block text-ui-10 text-zinc-600">Заливка — знаете, рамка — учите. Ещё {{ item.deck.cards|length - 46 }} знаков с ゛ и сочетаний — в колоде.</span>
+</a>
+{% endmacro %}
 
 {% block content %}
 <div class="mx-auto max-w-3xl py-4">
-  <div class="flex items-baseline justify-between gap-3">
-    <h1 class="font-mono text-xl font-black uppercase text-white">Японский язык</h1>
-    <span class="flex gap-3 font-mono text-xs uppercase">
+  <div class="flex items-end justify-between gap-3 border-b border-zinc-800 pb-3">
+    <div class="flex items-end gap-3">
+      <span class="jp-big leading-none text-white" lang="ja">日本語</span>
+      <span class="pb-1 font-mono text-xs uppercase text-zinc-500">японский · N5</span>
+    </div>
+    <span class="flex gap-3 pb-1 font-mono text-xs uppercase">
       <a href="/japanese/extra" class="text-zinc-500 hover:text-teal-400">Дополнительно</a>
       <a href="/japanese/words" class="text-zinc-500 hover:text-teal-400">Все слова</a>
     </span>
   </div>
-  <p class="mt-2 text-sm text-zinc-500">Каждый день: сначала повторение, потом один урок или часть урока. Начните с хираганы. Слова уроков приходят в занятие сами, по 12 в день, а при большом долге повторений — реже. Карточки на странице урока — чтобы начать слова урока сразу, до 20 в день.</p>
 
-  <a href="/japanese/study/today" class="mt-4 flex items-center justify-between gap-3 border-2 border-teal-400 bg-zinc-950 p-4 hover:bg-zinc-900">
-    <span>
-      <span class="block font-mono text-sm font-black uppercase text-teal-400">Заниматься сегодня</span>
-      <span class="block text-xs text-zinc-500">Все повторения вперемешку, потом новые слова. Хирагана и катакана — когда начаты в своей колоде.</span>
-    </span>
-    <span class="shrink-0 text-right font-mono text-xs">
-      <span class="block {% if today.due %}text-teal-400{% else %}text-zinc-600{% endif %}">повторить {{ today.due }}</span>
-      <span class="block {% if today.new %}text-zinc-300{% else %}text-zinc-600{% endif %}">новых {{ today.new }}</span>
-    </span>
-  </a>
+  <div class="mt-4 grid gap-3 sm:grid-cols-2">
+    <a href="/japanese/study/today" class="flex flex-col justify-between border-2 border-teal-400 bg-zinc-950 p-4 hover:bg-zinc-900">
+      <span class="font-mono text-xs font-black uppercase text-teal-400">Заниматься сегодня ›</span>
+      <span class="mt-3 flex items-end gap-2">
+        <span class="text-5xl font-black leading-none text-white">{{ today.due + today.new }}</span>
+        <span class="pb-1 text-sm text-zinc-400">карточек</span>
+      </span>
+      <span class="mt-2 font-mono text-xs text-zinc-500">повторить {{ today.due }} · новых {{ today.new }}</span>
+      <span class="mt-2 text-xs text-zinc-600">{% if today.due + today.new %}Сначала повторения, потом новые слова.{% else %}На сегодня всё — можно пройти урок.{% endif %}</span>
+    </a>
+
+    {% if word %}
+    <div class="border border-zinc-800 bg-zinc-950 p-4">
+      <span class="flex items-baseline justify-between font-mono text-xs uppercase">
+        <span class="text-zinc-500">{% if word.status == "new" %}Первое слово{% else %}Слово дня{% endif %}</span>
+        {% if word.status == "hard" %}<span class="text-red-400">трудное</span>{% endif %}
+      </span>
+      <span class="mt-2 flex items-center gap-3">
+        {% if word.word.picture %}<span class="text-5xl">{{ word.word.picture }}</span>{% endif %}
+        <span>
+          {{ ja(word.word.shown, word.word.hiragana, "jp-big leading-none text-white") }}
+          <details class="mt-1"><summary class="cursor-pointer text-xs text-zinc-600">значение</summary><span class="text-sm text-zinc-300">{{ word.word.meaning }}</span></details>
+        </span>
+      </span>
+      {% if word.example %}
+      <p class="mt-3 border-t border-zinc-800 pt-2"><span class="jp-small text-zinc-300" lang="ja">{{ pieces(word.example) }}</span></p>
+      <details><summary class="cursor-pointer text-xs text-zinc-600">перевод</summary><span class="text-sm text-zinc-400">{{ word.example_ru }}</span></details>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
 
   <div class="mt-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
-    <a href="/japanese/words#known" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-lg font-black text-white">{{ stats.known }}</span><span class="text-zinc-500">знаю из {{ stats.words }}</span></a>
-    <a href="/japanese/words#learning" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-lg font-black text-white">{{ stats.learning }}</span><span class="text-zinc-500">учу</span></a>
-    <a href="/japanese/words#hard" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-lg font-black {% if stats.hard %}text-red-400{% else %}text-white{% endif %}">{{ stats.hard }}</span><span class="text-zinc-500">трудных</span></a>
-    <div class="border border-zinc-800 bg-zinc-950 p-2"><span class="block text-lg font-black text-white" id="streak" data-days='{{ stats.days|tojson }}'>0</span><span class="text-zinc-500" id="streak-label">дней подряд</span></div>
+    <a href="/japanese/words#known" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-2xl font-black text-white">{{ stats.known }}</span><span class="text-zinc-500">знаю из {{ stats.words }}</span>{{ bar(stats.known, stats.words) }}</a>
+    <a href="/japanese/words#learning" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-2xl font-black text-white">{{ stats.learning }}</span><span class="text-zinc-500">учу</span>{{ bar(stats.learning + stats.known, stats.words) }}</a>
+    <a href="/japanese/words#hard" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-2xl font-black {% if stats.hard %}text-red-400{% else %}text-white{% endif %}">{{ stats.hard }}</span><span class="text-zinc-500">трудных</span></a>
+    <div class="border border-zinc-800 bg-zinc-950 p-2"><span class="block text-2xl font-black text-white"><span id="streak" data-days='{{ stats.days|tojson }}'>0</span> 🔥</span><span class="text-zinc-500" id="streak-label">дней подряд</span></div>
   </div>
-  <p class="mt-2 text-xs text-zinc-500">За сутки придёт повторений: {{ stats.coming }}{% if stats.coming >= 50 %} — новые слова в это время будут приходить реже{% endif %}.</p>
+  <div class="mt-2 border border-zinc-800 bg-zinc-950 p-3">
+    <span class="flex items-baseline justify-between font-mono text-xs uppercase text-zinc-500"><span>Последние 4 недели</span><span>за сутки придёт: {{ stats.coming }}</span></span>
+    <span class="mt-2 grid grid-cols-7 gap-1" id="calendar"></span>
+    {% if stats.coming >= 50 %}<span class="mt-2 block text-xs text-zinc-500">Повторений много — новые слова пока будут приходить реже.</span>{% endif %}
+  </div>
 
-  <h2 class="mt-6 font-mono text-sm font-bold uppercase tracking-wider text-teal-400">Колоды по отдельности · N5</h2>
-  <ul class="mt-3 space-y-2">
-    {% for item in decks %}
-    <li>
-      <a href="/japanese/study/{{ item.deck.id }}" class="flex items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 p-3 hover:border-teal-400">
-        <span class="min-w-0">
-          <span class="block text-sm font-bold text-zinc-200">{{ item.deck.title }}</span>
-          <span class="block text-xs text-zinc-500">{{ item.deck.description }}</span>
-          <span class="block text-xs text-zinc-600">начато {{ item.started }} из {{ item.deck.cards|length }}</span>
-        </span>
-        <span class="shrink-0 text-right font-mono text-xs">
-          <span class="block {% if item.due %}text-teal-400{% else %}text-zinc-600{% endif %}">повторить {{ item.due }}</span>
-          <span class="block {% if item.new %}text-zinc-300{% else %}text-zinc-600{% endif %}">новых {{ item.new }}</span>
-        </span>
-      </a>
-    </li>
+  {% if next_lesson %}
+  <a href="/japanese/lessons/{{ next_lesson.id }}" class="mt-6 flex items-center gap-4 border border-zinc-700 bg-zinc-950 p-4 hover:border-teal-400">
+    <span class="text-4xl">{{ next_lesson.icon }}</span>
+    <span class="min-w-0 flex-1">
+      <span class="block font-mono text-xs uppercase text-teal-400">Продолжить ›</span>
+      <span class="block text-sm font-bold text-zinc-100">{{ next_lesson.title }}</span>
+      <span class="block text-xs text-zinc-500">{{ next_lesson.summary }}</span>
+      {% if next_lesson.id in words %}{{ bar(words[next_lesson.id][0], words[next_lesson.id][1]) }}{% endif %}
+    </span>
+  </a>
+  {% endif %}
+
+  <h2 class="mt-8 font-mono text-sm font-bold uppercase tracking-wider text-teal-400">Азбуки</h2>
+  <div class="mt-3 grid gap-3 sm:grid-cols-2">
+    {{ kana_map("hiragana", "Хирагана") }}
+    {{ kana_map("katakana", "Катакана") }}
+  </div>
+
+  <h2 class="mt-8 font-mono text-sm font-bold uppercase tracking-wider text-teal-400">Слова</h2>
+  <div class="mt-3 grid gap-2 sm:grid-cols-2">
+    {% for deck_id in ("words", "write") %}{% set item = decks[deck_id] %}
+    <a href="/japanese/study/{{ deck_id }}" class="block border border-zinc-800 bg-zinc-950 p-3 hover:border-teal-400">
+      <span class="flex items-baseline justify-between gap-2">
+        <span class="text-sm font-bold text-zinc-200">{{ "👁️" if deck_id == "words" else "✍️" }} {{ item.deck.title }}</span>
+        <span class="shrink-0 font-mono text-xs {% if item.due %}text-teal-400{% else %}text-zinc-600{% endif %}">повторить {{ item.due }} · новых {{ item.new }}</span>
+      </span>
+      <span class="mt-1 block text-xs text-zinc-500">{{ item.deck.description }}</span>
+      {{ bar(item.started, item.deck.cards|length) }}
+      <span class="mt-1 block font-mono text-ui-10 text-zinc-600">начато {{ item.started }} из {{ item.deck.cards|length }}</span>
+    </a>
     {% endfor %}
-  </ul>
+  </div>
 
   {% for course in courses if course.lessons %}
   <section class="mt-8">
-    <h2 class="font-mono text-sm font-bold uppercase tracking-wider text-teal-400">{{ course.title }}: уроки</h2>
-    <p class="mt-1 text-xs text-zinc-500">{{ course.description }}</p>
-    <p class="mt-1 text-xs text-zinc-500">Пройдено: {{ course.lessons|selectattr("id", "in", completed)|list|length }} из {{ course.lessons|length }}</p>
+    <div class="flex items-baseline justify-between">
+      <h2 class="font-mono text-sm font-bold uppercase tracking-wider text-teal-400">{{ course.title }}: уроки</h2>
+      <span class="font-mono text-xs text-zinc-500">пройдено {{ course.lessons|selectattr("id", "in", completed)|list|length }} из {{ course.lessons|length }}</span>
+    </div>
+    {{ bar(course.lessons|selectattr("id", "in", completed)|list|length, course.lessons|length) }}
+    <p class="mt-2 text-xs text-zinc-500">{{ course.description }} Каждый блок заканчивается практикой 🏁: тексты, аудирование и повторение блока.</p>
 
-    <ol class="mt-3 space-y-2">
-      {% for lesson in course.lessons %}
-      <li>
-        <a href="/japanese/lessons/{{ lesson.id }}" class="flex items-start gap-3 border border-zinc-800 bg-zinc-950 p-3 hover:border-teal-400">
-          <span class="w-6 shrink-0 text-sm font-bold {% if lesson.id in completed %}text-teal-400{% else %}text-zinc-600{% endif %}">
-            {% if lesson.id in completed %}✓{% else %}{{ loop.index }}{% endif %}
-          </span>
-          <span class="min-w-0">
-            <span class="block text-sm font-bold text-zinc-200">{{ lesson.title }}</span>
-            <span class="block text-xs text-zinc-500">{{ lesson.summary }}</span>
-            {% if lesson.id in words %}<span class="block text-xs text-zinc-600">слова: {{ words[lesson.id][0] }} из {{ words[lesson.id][1] }}</span>{% endif %}
-          </span>
-        </a>
-      </li>
-      {% endfor %}
-    </ol>
+    {% for block in blocks[course.level] %}
+    <details class="mt-4 border border-zinc-800 bg-zinc-950"{% if next_lesson in block|map(attribute=1)|list or (not next_lesson and loop.last) %} open{% endif %}>
+      {% set done = block|map(attribute=1)|selectattr("id", "in", completed)|list|length %}
+      <summary class="flex cursor-pointer items-center justify-between gap-3 px-3 py-2">
+        <span class="font-mono text-xs font-bold uppercase text-zinc-300">Блок {{ loop.index }} <span class="text-zinc-600">· уроки {{ block[0][0] }}–{{ block[-1][0] }}</span></span>
+        <span class="flex gap-1 text-base">{% for number, lesson in block %}<span class="{% if lesson.id not in completed %}opacity-40{% endif %}" title="{{ lesson.title }}">{{ lesson.icon }}</span>{% endfor %}</span>
+        <span class="shrink-0 font-mono text-xs {% if done == block|length %}text-teal-400{% else %}text-zinc-600{% endif %}">{{ done }}/{{ block|length }}</span>
+      </summary>
+      <ol class="grid gap-2 border-t border-zinc-800 p-2 sm:grid-cols-2">
+        {% for number, lesson in block %}
+        {% set practice = lesson.id not in words %}
+        <li>
+          <a href="/japanese/lessons/{{ lesson.id }}" class="flex h-full items-start gap-3 border {% if lesson == next_lesson %}border-teal-400{% elif practice %}border-dashed border-zinc-700{% else %}border-zinc-800{% endif %} bg-black p-3 hover:border-teal-400">
+            <span class="text-2xl leading-none">{{ lesson.icon }}</span>
+            <span class="min-w-0 flex-1">
+              <span class="block font-mono text-ui-10 uppercase {% if lesson.id in completed %}text-teal-400{% else %}text-zinc-600{% endif %}">{% if lesson.id in completed %}✓ пройден{% else %}урок {{ number }}{% endif %}</span>
+              <span class="block text-sm font-bold text-zinc-200">{{ lesson.title }}</span>
+              {% if lesson.id in words %}
+              {{ bar(words[lesson.id][0], words[lesson.id][1]) }}
+              <span class="mt-1 block font-mono text-ui-10 text-zinc-600">слова {{ words[lesson.id][0] }}/{{ words[lesson.id][1] }}</span>
+              {% else %}
+              <span class="block text-xs text-zinc-500">{{ lesson.summary }}</span>
+              {% endif %}
+            </span>
+          </a>
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
+    {% endfor %}
   </section>
   {% endfor %}
 
   {% set planned = courses|rejectattr("lessons")|list %}
   {% if planned %}
-  <section class="mt-8">
-    <h2 class="font-mono text-sm font-bold uppercase tracking-wider text-zinc-500">Следующие уровни</h2>
-    <ul class="mt-3 space-y-2">
-      {% for course in planned %}
-      <li class="flex items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 p-3">
-        <span class="min-w-0">
-          <span class="block text-sm font-bold text-zinc-500">{{ course.title }}</span>
-          <span class="block text-xs text-zinc-600">{{ course.description }}</span>
-        </span>
-        <span class="shrink-0 font-mono text-xs uppercase text-zinc-600">скоро</span>
-      </li>
-      {% endfor %}
-    </ul>
-  </section>
+  <div class="mt-8 flex flex-wrap items-center gap-2 font-mono text-xs uppercase">
+    <span class="text-zinc-500">Дальше:</span>
+    {% for course in planned %}<span class="border border-dashed border-zinc-700 px-3 py-1 text-zinc-600" title="{{ course.description }}">{{ course.title }} · скоро</span>{% endfor %}
+  </div>
   {% endif %}
 
-  <p class="mt-8 text-ui-10 text-zinc-600">Материал не проверен преподавателем.</p>
+  {% include "japanese_font.html" %}
+  <p class="mt-4 text-ui-10 text-zinc-600">Материал не проверен преподавателем.</p>
 </div>
 <script {% if csp_nonce() %}nonce="{{ csp_nonce() }}"{% endif %}>
 (function () {
@@ -109,6 +179,17 @@
   while (days.has(key(day))) { count += 1; day.setDate(day.getDate() - 1); }
   node.textContent = count;
   document.getElementById('streak-label').textContent = today ? 'дней подряд · сегодня ✓' : (count ? 'дней подряд · сегодня ещё нет' : 'дней подряд');
+
+  // Four weeks, today last.
+  const calendar = document.getElementById('calendar');
+  for (let back = 27; back >= 0; back -= 1) {
+    const date = new Date();
+    date.setDate(date.getDate() - back);
+    const cell = document.createElement('span');
+    cell.className = `block h-4 ${days.has(key(date)) ? 'bg-teal-400' : 'bg-zinc-800'}${back === 0 ? ' outline outline-1 outline-zinc-400' : ''}`;
+    cell.title = date.toLocaleDateString();
+    calendar.append(cell);
+  }
 })();
 </script>
 {% endblock %}

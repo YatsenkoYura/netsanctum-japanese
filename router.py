@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -7,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.core.templates import templates
-from app.modules.japanese import services
+from app.modules.japanese import kana, services, srs
 from app.modules.japanese.content import Course, Exercise, find_lesson, load_courses
 from app.modules.japanese.decks import (
     TODAY,
@@ -111,6 +112,60 @@ def _typed_is_correct(card: Card, answer: str) -> bool:
     return matches(answer, card.answers, load_spellings())
 
 
+# The kana table as it is printed: a row per consonant, a column per vowel, gaps where none exists.
+_GOJUON = "あいうえお かきくけこ さしすせそ たちつてと なにぬねの はひふへほ まみむめも や-ゆ-よ らりるれろ わ---を ん----"
+
+
+def _kana_map(deck_id: str, started) -> list[list[tuple[str, str]]]:
+    """Each sign with how far it is learned: "", learning or known."""
+    convert = kana.to_katakana if deck_id == "katakana" else (lambda text: text)
+    rows = []
+    for row in _GOJUON.split():
+        cells = []
+        for sound in row:
+            if sound == "-":
+                cells.append(("", ""))
+                continue
+            card = started.get(f"{deck_id}:{convert(sound)}")
+            state = "" if card is None else "known" if card.stage >= srs.LEARNED else "learning"
+            cells.append((convert(sound), state))
+        rows.append(cells)
+    return rows
+
+
+def _word_of_the_day(started, now: datetime) -> dict | None:
+    """A word being learned, the hard ones first; before any is begun, the first new one."""
+    words = load_words()
+    hard = [w for w in words if services.word_status(w, started) == "hard"]
+    learning = [w for w in words if services.word_status(w, started) == "learning"]
+    pool = hard or learning
+    if pool:
+        # The same word all day, another tomorrow.
+        word = pool[int(sha256(now.date().isoformat().encode()).hexdigest(), 16) % len(pool)]
+    else:
+        word = next((w for found in lesson_words().values() for w in found if f"read:{w.key}" not in started), None)
+    if word is None:
+        return None
+    found = examples().get(word.key)
+    return {
+        "word": word,
+        "status": services.word_status(word, started),
+        "example": found[0] if found else (),
+        "example_ru": found[1] if found else "",
+    }
+
+
+def _blocks(course: Course) -> list[list]:
+    """Lessons grouped up to and including each review lesson."""
+    blocks, current = [], []
+    for index, lesson in enumerate(course.lessons):
+        current.append((index + 1, lesson))
+        if not lesson_words().get(lesson.id) and index:
+            blocks.append(current)
+            current = []
+    return blocks + ([current] if current else [])
+
+
 @router.get("/japanese", response_class=HTMLResponse, include_in_schema=False)
 async def japanese_dashboard(
     request: Request,
@@ -134,23 +189,30 @@ async def japanese_dashboard(
         "coming": services.coming(_today(), started, now, soon),
         "days": await services.study_days(db, user.id),
     }
-    decks = []
+    decks = {}
     for deck in (deck for deck in load_decks().values() if not deck.lesson):
         due, fresh, early = services.deck_queue(deck, started, now)
         learned = sum(1 for card in deck.cards if card.id in started)
-        decks.append({"deck": deck, "due": len(due) + len(early), "new": len(fresh), "started": learned})
+        decks[deck.id] = {"deck": deck, "due": len(due) + len(early), "new": len(fresh), "started": learned}
+    courses = load_courses()
+    lessons = [lesson for course in courses for lesson in course.lessons]
+    next_lesson = next((lesson for lesson in lessons if lesson.id not in completed), None)
     return templates.TemplateResponse(
         request,
         "japanese_dashboard.html",
         _context(
             request,
             user,
-            courses=load_courses(),
+            courses=courses,
+            blocks={course.level: _blocks(course) for course in courses},
             completed=completed,
             decks=decks,
             words=words,
             today=today,
             stats=stats,
+            next_lesson=next_lesson,
+            word=_word_of_the_day(started, now),
+            kana_maps={deck_id: _kana_map(deck_id, started) for deck_id in ("hiragana", "katakana")},
         ),
     )
 

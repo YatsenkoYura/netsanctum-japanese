@@ -211,6 +211,11 @@ class ContentTests(unittest.TestCase):
                     for line in passage.lines:
                         self.assertEqual(set(), _words(line.ja) - taught, f"{lesson.id}: {line.ja}")
 
+    def test_every_lesson_has_an_icon_for_the_course_map(self):
+        for course in load_courses():
+            for lesson in course.lessons:
+                self.assertTrue(lesson.icon, lesson.id)
+
     def test_a_lesson_is_found_by_id(self):
         course, index = find_lesson("n5-watashi-wa-desu")
 

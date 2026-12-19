@@ -87,6 +87,8 @@ class Lesson(_Strict):
     # Stored with the owner's progress: never change the id of a published lesson.
     id: str = Field(pattern=r"^[a-z0-9-]+$", max_length=64)
     title: str
+    # One emoji for the course map.
+    icon: str = ""
     summary: str
     theory: tuple[Theory, ...] = ()
     grammar: tuple[Grammar, ...] = ()
