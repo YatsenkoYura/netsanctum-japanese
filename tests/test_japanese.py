@@ -10,7 +10,8 @@ from app.core.database import Base
 from app.modules.japanese import services, srs
 from app.modules.japanese.content import find_lesson, load_courses
 from app.modules.japanese.decks import USUALLY_KANA, lesson_words, load_decks, load_spellings, load_words
-from app.modules.japanese.kana import matches
+from app.modules.japanese.examples import examples
+from app.modules.japanese.kana import matches, to_hiragana
 from app.modules.japanese.kanji_tasks import exercise_key, has_kanji, lesson_exercises, tested
 from app.modules.japanese.models import JapaneseCard, JapaneseExerciseResult, JapaneseLessonProgress
 from app.modules.japanese.spelling import segments, task_view
@@ -293,6 +294,32 @@ class ExerciseResultTests(_DatabaseCase):
         asyncio.run(scenario())
 
 
+class ScheduleTests(unittest.TestCase):
+    def test_a_miss_costs_some_steps_not_all(self):
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+
+        self.assertEqual((6 - srs.SETBACK, now + srs.RETRY), srs.schedule(6, False, now))
+        self.assertEqual((0, now + srs.RETRY), srs.schedule(1, False, now))
+
+    def test_new_cards_slow_down_and_stop_with_a_backlog(self):
+        self.assertEqual(12, services.new_allowance(12, services.SLOW_DOWN - 1))
+        self.assertEqual(6, services.new_allowance(12, services.SLOW_DOWN))
+        self.assertEqual(0, services.new_allowance(12, services.STOP_NEW))
+
+
+class ExampleTests(unittest.TestCase):
+    def test_an_example_contains_its_word(self):
+        words = {word.key: word for word in load_words()}
+        self.assertGreater(len(examples()), len(words) // 2)
+        for key, (pieces, translation) in examples().items():
+            reading = "".join(reading or text for text, reading in pieces)
+            # The stem: a verb or adjective may appear in another form, 勉強する as 勉強 します.
+            kana = to_hiragana(words[key].kana)
+            stem = kana[:-2] if kana.endswith("する") else kana[:-1]
+            self.assertIn(stem, to_hiragana(reading).replace(" ", ""), key)
+            self.assertTrue(translation, key)
+
+
 class RepetitionTests(_DatabaseCase):
     def test_a_card_climbs_and_falls_back(self):
         start = datetime(2026, 1, 1, tzinfo=UTC)
@@ -329,6 +356,31 @@ class RepetitionTests(_DatabaseCase):
             started = await services.started_cards(self.db, 1)
             fresh = services.deck_queue(decks["write"], started, moment)[1]
             self.assertEqual([decks["write"].cards[0].id], [card.id for card in fresh])
+
+        asyncio.run(scenario())
+
+    def test_a_known_word_skips_the_learning_steps(self):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+
+        async def scenario():
+            due = await services.answer_card(self.db, 1, "c", None, start, already_known=True)
+            self.assertEqual(start + srs.INTERVALS[srs.KNOWN], due)
+            self.assertEqual(srs.KNOWN, (await services.started_cards(self.db, 1))["c"].stage)
+
+        asyncio.run(scenario())
+
+    def test_the_daily_sitting_starts_kana_only_once_begun(self):
+        decks = load_decks()
+        today = [decks[deck_id] for deck_id in ("hiragana", "words")]
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+
+        async def scenario():
+            fresh = services.today_queue(today, {}, start)[1]
+            self.assertEqual({"words"}, {card.id.split(":")[0].replace("read", "words") for card in fresh})
+            await services.answer_card(self.db, 1, decks["hiragana"].cards[0].id, None, start)
+            started = await services.started_cards(self.db, 1)
+            fresh = services.today_queue(today, started, start + timedelta(minutes=1))[1]
+            self.assertTrue(any(card.id.startswith("hiragana:") for card in fresh))
 
         asyncio.run(scenario())
 

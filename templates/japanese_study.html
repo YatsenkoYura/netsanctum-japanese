@@ -16,6 +16,10 @@
     <div class="jp-big mt-3 text-white" id="study-front" lang="ja"></div>
     <div class="jp mt-3 text-zinc-300" id="study-reading" lang="ja"></div>
     <div class="mt-2 text-base text-zinc-300" id="study-meaning"></div>
+    <div class="mt-4 hidden border-t border-zinc-800 pt-3 text-left" id="study-example-box">
+      <div class="jp-small text-zinc-200" id="study-example" lang="ja"></div>
+      <div class="mt-1 text-sm text-zinc-500" id="study-example-ru"></div>
+    </div>
     <button type="button" id="study-say" data-say="" class="hidden mt-3 border border-zinc-700 px-3 py-1 text-sm text-zinc-300">🔊 Слушать</button>
     <p class="mt-3 text-sm font-bold" id="study-verdict" role="status"></p>
   </div>
@@ -24,7 +28,8 @@
     <input id="study-input" class="min-w-0 flex-1 border border-zinc-700 bg-black jp-small px-3 py-2 text-white" autocapitalize="off" spellcheck="false" aria-label="Ответ">
     <button type="submit" class="border border-zinc-700 bg-zinc-900 px-4 font-mono text-xs font-bold uppercase text-teal-400">Проверить</button>
   </form>
-  <div class="mt-3 flex justify-center gap-2" id="study-buttons"></div>
+  <div class="mt-3 flex flex-wrap justify-center gap-2" id="study-buttons"></div>
+  <p class="mt-3 hidden text-xs text-zinc-500" id="study-held">Новых слов сегодня меньше или нет: сначала разберите повторения. Когда их станет меньше 50, новые вернутся.</p>
 </div>
 
 {% include "japanese_speech.html" %}
@@ -46,6 +51,22 @@
   }
 
   function show(name, text) { el(name).textContent = text || ''; }
+  // A sentence from the lessons; kanji open their reading on a tap, as in the lessons.
+  function example(pieces, translation) {
+    const box = el('example');
+    box.replaceChildren();
+    for (const [text, reading] of pieces || []) {
+      if (!reading) { box.append(text); continue; }
+      const ruby = document.createElement('ruby');
+      ruby.className = 'jpk';
+      const rt = document.createElement('rt');
+      rt.textContent = reading;
+      ruby.append(text, rt);
+      box.append(ruby);
+    }
+    show('example-ru', translation);
+    el('example-box').classList.toggle('hidden', !(pieces && pieces.length));
+  }
 
   function sayButton(text) {
     el('say').dataset.say = text || '';
@@ -93,6 +114,7 @@
     // A reading already opened by a tap stays.
     if (!el('reading').textContent) reading();
     show('meaning', card.meaning);
+    example(card.example, card.example_ru);
     sayButton(card.speak);
   }
 
@@ -121,7 +143,10 @@
     } else {
       show('meaning', card.meaning);
     }
+    example(card.example, card.example_ru);
     button('Запомнил', () => send({}).then(next).catch(fail));
+    // Asked again in a week instead of today: a miss then brings it back as usual.
+    button('Уже знаю', () => send({ already_known: true }).then(next).catch(fail));
   }
 
   function typedQuestion() {
@@ -137,11 +162,13 @@
   async function next() {
     el('front').classList.remove('underline', 'decoration-dotted', 'cursor-pointer');
     for (const name of ['label', 'picture', 'front', 'reading', 'meaning', 'verdict']) show(name, '');
+    example(null, '');
     el('buttons').replaceChildren();
     el('form').classList.add('hidden');
     sayButton('');
     const state = await request(api + '/next');
-    el('count').textContent = `повторить ${state.due} · новых ${state.new}`;
+    el('count').textContent = `осталось ${state.due + state.new}: повторить ${state.due} · новых ${state.new}`;
+    el('held').classList.toggle('hidden', !state.held_back);
     card = state.card;
     if (!card) {
       show('label', 'На сегодня всё');
@@ -165,7 +192,13 @@
       window.japaneseSpeech.say(result.speak);
       show('verdict', result.correct ? '✓ Верно' : '✗ Ваш ответ: ' + typed);
       el('verdict').style.color = result.correct ? '#2dd4bf' : '#f87171';
-      button('Дальше', () => next().catch(fail)).focus();
+      example(result.example, result.example_ru);
+      if (result.recorded) {
+        button('Дальше', () => next().catch(fail)).focus();
+      } else {
+        button('Дальше', () => grade(false)).focus();
+        button('Засчитать: опечатка', () => grade(true));
+      }
     }).catch(fail);
   });
 

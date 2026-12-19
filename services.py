@@ -4,11 +4,20 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.japanese import srs
-from app.modules.japanese.decks import Card, Deck
+from app.modules.japanese.decks import OPT_IN, Card, Deck
 from app.modules.japanese.models import JapaneseCard, JapaneseExerciseResult, JapaneseLessonProgress
 
 # The daily allowance of new cards is counted over the last day, whatever the time zone.
 NEW_WINDOW = timedelta(hours=20)
+# With this many reviews waiting, new cards slow down, and then stop: a backlog must not snowball.
+SLOW_DOWN = 50
+STOP_NEW = 100
+
+
+def new_allowance(daily_new: int, backlog: int) -> int:
+    if backlog >= STOP_NEW:
+        return 0
+    return daily_new // 2 if backlog >= SLOW_DOWN else daily_new
 
 
 async def completed_lesson_ids(db: AsyncSession, user_id: int) -> set[str]:
@@ -47,9 +56,12 @@ def _answerable(row: JapaneseCard, now: datetime) -> bool:
 
 
 def deck_queue(
-    deck: Deck, started: dict[str, JapaneseCard], now: datetime
+    deck: Deck, started: dict[str, JapaneseCard], now: datetime, backlog: int | None = None
 ) -> tuple[list[Card], list[Card], list[Card]]:
-    """Cards due now, new ones still allowed today, and ones that may be asked early."""
+    """Cards due now, new ones still allowed today, and ones that may be asked early.
+
+    ``backlog`` is the number of reviews waiting, by default this deck's own.
+    """
 
     def by_due(card: Card) -> datetime:
         return _aware(started[card.id].due_at)
@@ -70,19 +82,50 @@ def deck_queue(
         if card.id not in started
         and (card.after is None or (card.after in started and started[card.after].stage >= srs.LEARNED))
     ]
-    return due, fresh[: max(deck.daily_new - introduced, 0)], early
+    allowed = new_allowance(deck.daily_new, len(due) if backlog is None else backlog)
+    return due, fresh[: max(allowed - introduced, 0)], early
+
+
+def today_queue(
+    decks: list[Deck], started: dict[str, JapaneseCard], now: datetime
+) -> tuple[list[Card], list[Card], list[Card]]:
+    """One sitting over several decks: every review first, oldest first, then the new cards."""
+    reviews = [deck_queue(deck, started, now)[0] for deck in decks]
+    backlog = sum(map(len, reviews))
+    due, fresh, early = [], [], []
+    for deck in decks:
+        deck_due, deck_fresh, deck_early = deck_queue(deck, started, now, backlog)
+        due += deck_due
+        if deck.id not in OPT_IN or any(card.id in started for card in deck.cards):
+            fresh += deck_fresh
+        early += deck_early
+
+    def by_due(card: Card) -> datetime:
+        return _aware(started[card.id].due_at)
+
+    return sorted(due, key=by_due), fresh, sorted(early, key=by_due)
 
 
 async def answer_card(
-    db: AsyncSession, user_id: int, card_id: str, known: bool | None, now: datetime
+    db: AsyncSession,
+    user_id: int,
+    card_id: str,
+    known: bool | None,
+    now: datetime,
+    already_known: bool = False,
 ) -> datetime:
-    """Record one answer; ``None`` means the card was only shown for the first time."""
+    """Record one answer; ``None`` means the card was only shown for the first time.
+
+    ``already_known`` on a first showing skips the learning steps.
+    """
     row = await db.scalar(
         select(JapaneseCard).where(JapaneseCard.user_id == user_id, JapaneseCard.card_id == card_id)
     )
     if row is None:
+        stage = srs.KNOWN if already_known else 0
+        due_at = now + (srs.INTERVALS[stage] if already_known else srs.RETRY)
         row = JapaneseCard(
-            user_id=user_id, card_id=card_id, stage=0, lapses=0, due_at=now + srs.RETRY, created_at=now
+            user_id=user_id, card_id=card_id, stage=stage, lapses=0, due_at=due_at, created_at=now
         )
         db.add(row)
     elif known is not None and _answerable(row, now):

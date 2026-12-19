@@ -10,6 +10,7 @@ from app.core.templates import templates
 from app.modules.japanese import services
 from app.modules.japanese.content import Course, Exercise, find_lesson, load_courses
 from app.modules.japanese.decks import (
+    TODAY,
     Card,
     Deck,
     lesson_words,
@@ -17,6 +18,7 @@ from app.modules.japanese.decks import (
     load_spellings,
     load_words,
 )
+from app.modules.japanese.examples import examples
 from app.modules.japanese.kana import matches, to_hiragana
 from app.modules.japanese.kanji_tasks import exercise_key, has_kanji, lesson_exercises
 from app.modules.japanese.schemas import CardAnswer, CardResult, CardView, ExerciseAnswer, NextCard, Verdict
@@ -40,7 +42,14 @@ def _require_lesson(lesson_id: str) -> tuple[Course, int]:
     return found
 
 
+def _today() -> list[Deck]:
+    return [load_decks()[deck_id] for deck_id in TODAY]
+
+
 def _require_deck(deck_id: str) -> Deck:
+    if deck_id == "today":
+        cards = tuple(card for deck in _today() for card in deck.cards)
+        return Deck("today", "Занятие на сегодня", "", cards, daily_new=0)
     deck = load_decks().get(deck_id)
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
@@ -60,6 +69,17 @@ def _expected(course: Course, index: int, exercise: Exercise) -> str:
     return f"{answer} — {exercise.note}" if exercise.note else answer
 
 
+def _example(card: Card) -> dict:
+    found = examples().get(card.id.split(":", 1)[1]) if card.id.startswith(("read:", "write:")) else None
+    return {"example": list(found[0]), "example_ru": found[1]} if found else {}
+
+
+def _queue(deck: Deck, started, now):
+    if deck.id == "today":
+        return services.today_queue(_today(), started, now)
+    return services.deck_queue(deck, started, now)
+
+
 def _card_view(card: Card, new: bool) -> CardView:
     typed = bool(card.answers) and not new
     # A typed question must not carry its own answer to the page.
@@ -74,7 +94,8 @@ def _card_view(card: Card, new: bool) -> CardView:
         values["reading"] = "" if reading == card.front else reading
     if typed and card.id.startswith(("hiragana:", "katakana:")):
         values["speak"] = ""
-    return CardView(id=card.id, typed=typed, new=new, **values)
+    # The example of a word to be recalled contains the word: it comes with the verdict.
+    return CardView(id=card.id, typed=typed, new=new, **values, **({} if typed else _example(card)))
 
 
 def _typed_is_correct(card: Card, answer: str) -> bool:
@@ -100,6 +121,8 @@ async def japanese_dashboard(
         lesson_id: (sum(1 for word in found if f"read:{word.key}" in started), len(found))
         for lesson_id, found in lesson_words().items()
     }
+    today_due, today_new, today_early = services.today_queue(_today(), started, now)
+    today = {"due": len(today_due) + len(today_early), "new": len(today_new)}
     decks = []
     for deck in (deck for deck in load_decks().values() if not deck.lesson):
         due, fresh, early = services.deck_queue(deck, started, now)
@@ -108,7 +131,9 @@ async def japanese_dashboard(
     return templates.TemplateResponse(
         request,
         "japanese_dashboard.html",
-        _context(request, user, courses=load_courses(), completed=completed, decks=decks, words=words),
+        _context(
+            request, user, courses=load_courses(), completed=completed, decks=decks, words=words, today=today
+        ),
     )
 
 
@@ -140,12 +165,14 @@ async def japanese_next_card(
 ):
     deck = _require_deck(deck_id)
     started = await services.started_cards(db, user.id)
-    due, fresh, early = services.deck_queue(deck, started, datetime.now(UTC))
+    due, fresh, early = _queue(deck, started, datetime.now(UTC))
     card = (due or fresh or early or [None])[0]
+    unstarted = any(card.id not in started for card in deck.cards)
     return NextCard(
         due=len(due) + len(early),
         new=len(fresh),
         card=_card_view(card, card.id not in started) if card else None,
+        held_back=not fresh and unstarted and len(due) >= services.SLOW_DOWN,
     )
 
 
@@ -160,10 +187,16 @@ async def japanese_answer_card(
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
     known = answer.known
+    shown = {"reading": card.reading, "speak": card.speak, **_example(card)}
     if answer.typed is not None:
         known = _typed_is_correct(card, answer.typed)
-    due_at = await services.answer_card(db, user.id, card.id, known, datetime.now(UTC))
-    return CardResult(correct=known, reading=card.reading, speak=card.speak, due_at=due_at)
+        if not known:
+            # Recorded by the next request: as a miss, or as known if it was a typo.
+            return CardResult(correct=False, recorded=False, due_at=None, **shown)
+    due_at = await services.answer_card(
+        db, user.id, card.id, known, datetime.now(UTC), already_known=answer.already_known
+    )
+    return CardResult(correct=known, due_at=due_at, **shown)
 
 
 @router.get("/japanese/lessons/{lesson_id}", response_class=HTMLResponse, include_in_schema=False)

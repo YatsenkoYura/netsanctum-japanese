@@ -13,12 +13,17 @@ class CardView(BaseModel):
     speak: str
     typed: bool
     new: bool
+    # A sentence from the lessons: (text, reading) pieces, the reading empty where none is needed.
+    example: list[tuple[str, str]] = []
+    example_ru: str = ""
 
 
 class NextCard(BaseModel):
     due: int
     new: int
     card: CardView | None
+    # Shown when no new cards come although the deck has some left.
+    held_back: bool = False
 
 
 class CardAnswer(BaseModel):
@@ -27,13 +32,19 @@ class CardAnswer(BaseModel):
     card_id: str = Field(max_length=64)
     typed: str | None = Field(default=None, max_length=200)
     known: bool | None = None
+    # On a first showing: the learner knows the word already.
+    already_known: bool = False
 
 
 class CardResult(BaseModel):
+    # A wrong typed answer is not recorded yet: the learner may still count it as a typo.
     correct: bool | None
+    recorded: bool = True
     reading: str
     speak: str
-    due_at: datetime
+    due_at: datetime | None
+    example: list[tuple[str, str]] = []
+    example_ru: str = ""
 
 
 class ExerciseAnswer(BaseModel):

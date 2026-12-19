@@ -7,6 +7,14 @@ from app.modules.japanese import kana
 from app.modules.japanese.content import CONTENT_DIR
 
 
+LESSON_DAILY_NEW = 20
+# The decks one daily sitting goes through, in the order their new cards come.
+TODAY = ("hiragana", "katakana", "words", "write")
+# Their new cards join the daily sitting only once their own deck is begun: someone who reads
+# kana already is not made to start them.
+OPT_IN = frozenset({"hiragana", "katakana"})
+
+
 @dataclass(frozen=True, slots=True)
 class Card:
     id: str
@@ -225,7 +233,7 @@ def _word_decks() -> tuple[Deck, Deck]:
 
 
 def _lesson_decks(read: Deck, write: Deck):
-    """The same cards again, one pair of decks per lesson and with no daily limit."""
+    """The same cards again, one pair of decks per lesson, for learning a lesson's words at once."""
     for lesson_id, words in lesson_words().items():
         keys = {word.key for word in words}
         for deck, prefix, title in (
@@ -233,7 +241,9 @@ def _lesson_decks(read: Deck, write: Deck):
             (write, "lesson-write", "Слова урока: вспоминать"),
         ):
             cards = tuple(card for card in deck.cards if card.id.split(":", 1)[1] in keys)
-            yield Deck(f"{prefix}-{lesson_id}", title, "", cards, len(cards), lesson_id)
+            # A lesson may bring 40 words: started all in one day, they would all come back together.
+            daily_new = min(len(cards), LESSON_DAILY_NEW)
+            yield Deck(f"{prefix}-{lesson_id}", title, "", cards, daily_new, lesson_id)
 
 
 @lru_cache(maxsize=1)
