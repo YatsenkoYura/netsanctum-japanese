@@ -9,6 +9,11 @@
   ('Счётные слова', ['Что считаем', '1', '2', '3', 'сколько?'], [['предметы', 'ひとつ', 'ふたつ', 'みっつ', 'いくつ'], ['люди', 'ひとり', 'ふたり', 'さんにん', 'なんにん'], ['плоское', 'いちまい', 'にまい', 'さんまい', 'なんまい'], ['длинное', 'いっぽん', 'にほん', 'さんぼん', 'なんぼん'], ['книги', 'いっさつ', 'にさつ', 'さんさつ', 'なんさつ'], ['мелкие животные', 'いっぴき', 'にひき', 'さんびき', 'なんびき'], ['этажи', 'いっかい', 'にかい', 'さんがい', 'なんがい'], ['возраст', 'いっさい', 'にさい', 'さんさい', 'なんさい']])
 ] %}
 {% set sites = [
+  ('Учебники', [
+    ['Beginning Japanese for Professionals 1', 'https://pdx.pressbooks.pub/beginningjapanese1/', 'Открытый учебник Эмико Кономи (Portland State University) с тренировочными диалогами, CC BY-NC 4.0. На английском.', 'параллельно урокам'],
+    ['Beginning Japanese for Professionals 2', 'https://pdx.pressbooks.pub/beginningjapanese2/', 'Продолжение первой книги.', 'после первой'],
+    ['Irodori: рабочие листы по грамматике', 'https://www.irodori.jpf.go.jp/', 'Задания с ответами от Japan Foundation в дополнение к самому учебнику.', 'после уроков по грамматике'],
+    ['Genki и Minna no Nihongo', 'https://genki3.japantimes.co.jp/en/', 'Платные учебники, по которым учат на курсах. По ссылке сайт Genki.', 'если нужен бумажный учебник']]),
   ('Начало и кана', [
     ['Tofugu: хирагана', 'https://www.tofugu.com/japanese/learn-hiragana/', 'Знаки с ассоциациями для запоминания, на английском.', 'с первого урока'],
     ['Tofugu: катакана', 'https://www.tofugu.com/japanese/learn-katakana/', 'То же для катаканы.', 'после хираганы'],
@@ -55,7 +60,7 @@
   {% endfor %}
 
   <h2 class="mt-8 font-mono text-sm font-bold uppercase tracking-wider text-teal-400">Где ещё позаниматься</h2>
-  <p class="mt-1 text-xs text-zinc-500">Сторонние сайты. Не берите всё сразу: одного для слуха и одного для чтения достаточно.</p>
+  <p class="mt-1 text-xs text-zinc-500">Сторонние сайты. Не берите всё сразу: одного для слуха и одного для чтения достаточно. Задания внутри модуля составлены не по этим учебникам и преподавателем не проверены.</p>
   {% for group, items in sites %}
   <h3 class="mt-4 text-sm font-bold text-zinc-200">{{ group }}</h3>
   <ul class="mt-2 divide-y divide-zinc-800 border border-zinc-800 bg-zinc-950">
