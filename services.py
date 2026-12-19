@@ -1,11 +1,17 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.japanese import srs
-from app.modules.japanese.decks import OPT_IN, Card, Deck
-from app.modules.japanese.models import JapaneseCard, JapaneseExerciseResult, JapaneseLessonProgress
+from app.modules.japanese.decks import OPT_IN, Card, Deck, Word
+from app.modules.japanese.models import (
+    JapaneseCard,
+    JapaneseExerciseResult,
+    JapaneseLessonProgress,
+    JapaneseStudyDay,
+)
 
 # The daily allowance of new cards is counted over the last day, whatever the time zone.
 NEW_WINDOW = timedelta(hours=20)
@@ -173,3 +179,69 @@ async def save_exercise_result(
     else:
         row.correct, row.answer, row.answered_at = correct, answer, now
     await db.commit()
+
+
+# A word missed this often is shown as hard.
+HARD = 3
+# A word missed in a lesson exercise is asked again this soon.
+PULL = timedelta(hours=1)
+
+
+def word_status(word: Word, started: dict[str, JapaneseCard]) -> str:
+    """new, learning, known or hard, from the word's two cards."""
+    read, write = started.get(f"read:{word.key}"), started.get(f"write:{word.key}")
+    if not read:
+        return "new"
+    if read.lapses + (write.lapses if write else 0) >= HARD:
+        return "hard"
+    return "known" if read.stage >= srs.KNOWN else "learning"
+
+
+async def record_day(db: AsyncSession, user_id: int, day: str | None, now: datetime) -> None:
+    """Note that the owner studied on their own calendar day; a day far from now is ignored."""
+    if not day:
+        return
+    try:
+        seen = date.fromisoformat(day)
+    except ValueError:
+        return
+    if abs((seen - now.date()).days) > 1:
+        return
+    exists = await db.scalar(
+        select(JapaneseStudyDay.id).where(JapaneseStudyDay.user_id == user_id, JapaneseStudyDay.day == day)
+    )
+    if exists is None:
+        db.add(JapaneseStudyDay(user_id=user_id, day=day))
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Another answer of the same moment wrote the day first.
+            await db.rollback()
+
+
+async def study_days(db: AsyncSession, user_id: int) -> list[str]:
+    rows = await db.scalars(select(JapaneseStudyDay.day).where(JapaneseStudyDay.user_id == user_id))
+    return sorted(rows)
+
+
+async def pull_forward(db: AsyncSession, user_id: int, card_ids: set[str], now: datetime) -> None:
+    """Bring the cards of words missed in a lesson back soon, a step lower: the miss is a hint."""
+    if not card_ids:
+        return
+    rows = await db.scalars(
+        select(JapaneseCard).where(JapaneseCard.user_id == user_id, JapaneseCard.card_id.in_(card_ids))
+    )
+    for row in rows:
+        if _aware(row.due_at) > now + timedelta(days=1):
+            row.stage, row.due_at = max(row.stage - 1, 0), now + PULL
+    await db.commit()
+
+
+def coming(decks: list[Deck], started: dict[str, JapaneseCard], now: datetime, until: datetime) -> int:
+    """Reviews that fall due before ``until``: what the next sitting holds if nothing new is begun."""
+    return sum(
+        1
+        for deck in decks
+        for card in deck.cards
+        if card.id in started and now < _aware(started[card.id].due_at) <= until
+    )

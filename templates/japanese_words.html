@@ -1,23 +1,33 @@
 {% extends module_base|default("base.html") %}
-{% from "japanese_ja.html" import ja %}
+{% from "japanese_ja.html" import ja, pieces %}
 {% block title %}Слова N5 — NetSanctum{% endblock %}
 
 {% block content %}
 <div class="mx-auto max-w-3xl py-4">
   <a href="/japanese" class="font-mono text-xs uppercase text-zinc-500 hover:text-teal-400">‹ Японский</a>
   <h1 class="mt-2 font-mono text-xl font-black uppercase text-white">Слова N5</h1>
-  <p class="mt-1 text-sm text-zinc-500">Неофициальный список по темам.</p>
+  <p class="mt-1 text-sm text-zinc-500">Неофициальный список по темам. «Знаю» — слово понимаете уже неделю и дольше, «трудные» — ошибались в нём три раза и больше.</p>
   {% include "japanese_font.html" %}
+  {% set labels = {"all": "Все", "new": "Новые", "learning": "Учу", "known": "Знаю", "hard": "Трудные"} %}
+  <div class="mt-3 flex flex-wrap gap-1 font-mono text-xs uppercase" id="word-filter">
+    {% for status, title in labels.items() %}
+    <button type="button" data-status="{{ status }}" class="border border-zinc-800 px-3 py-1 text-zinc-400">{{ title }} <span class="text-zinc-600">{{ counts.values()|sum if status == "all" else counts[status] }}</span></button>
+    {% endfor %}
+  </div>
+  <p class="mt-3 hidden text-sm text-zinc-500" id="word-none">Таких слов пока нет.</p>
   {% for topic, words in topics.items() %}
-  <details class="mt-3 border border-zinc-800 bg-zinc-950">
+  <details class="mt-3 border border-zinc-800 bg-zinc-950" data-topic>
     <summary class="cursor-pointer px-3 py-2 text-sm font-bold text-zinc-200">{{ topic }} <span class="text-zinc-600">({{ words|length }})</span></summary>
     <ul class="divide-y divide-zinc-800 border-t border-zinc-800">
-      {% for word in words %}
-      <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2">
+      {% for item in words %}
+      {% set word = item.word %}
+      <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2" data-word-status="{{ item.status }}">
         <span class="w-6">{{ word.picture }}</span>
         {{ ja(word.shown, word.hiragana, "jp text-white") }}
         <span class="text-sm text-zinc-300">{{ word.meaning }}</span>
+        {% if item.status != "new" %}<span class="font-mono text-ui-10 uppercase {{ 'text-red-400' if item.status == 'hard' else 'text-teal-400' if item.status == 'known' else 'text-zinc-500' }}">{{ labels[item.status] }}</span>{% endif %}
         <button type="button" data-say="{{ word.kana }}" class="hidden ml-auto text-sm" aria-label="Слушать">🔊</button>
+        {% if item.example %}<div class="w-full text-sm"><span class="jp-small text-zinc-400" lang="ja">{{ pieces(item.example) }}</span> <span class="text-zinc-600">{{ item.example_ru }}</span></div>{% endif %}
       </li>
       {% endfor %}
     </ul>
@@ -25,4 +35,37 @@
   {% endfor %}
 </div>
 {% include "japanese_speech.html" %}
+<script {% if csp_nonce() %}nonce="{{ csp_nonce() }}"{% endif %}>
+(function () {
+  const buttons = [...document.querySelectorAll('#word-filter [data-status]')];
+  function filter(status) {
+    if (!buttons.some(button => button.dataset.status === status)) status = 'all';
+    let shown = 0;
+    document.querySelectorAll('[data-topic]').forEach(topic => {
+      const words = [...topic.querySelectorAll('[data-word-status]')];
+      let left = 0;
+      words.forEach(word => {
+        const on = status === 'all' || word.dataset.wordStatus === status;
+        word.classList.toggle('hidden', !on);
+        left += on;
+      });
+      topic.classList.toggle('hidden', !left);
+      // A filtered list is short: open it.
+      topic.open = status !== 'all' && left > 0;
+      shown += left;
+    });
+    document.getElementById('word-none').classList.toggle('hidden', shown > 0);
+    buttons.forEach(button => {
+      const on = button.dataset.status === status;
+      button.classList.toggle('border-teal-400', on);
+      button.classList.toggle('text-teal-400', on);
+    });
+  }
+  buttons.forEach(button => button.addEventListener('click', () => {
+    history.replaceState(null, '', `#${button.dataset.status}`);
+    filter(button.dataset.status);
+  }));
+  filter(location.hash.slice(1));
+})();
+</script>
 {% endblock %}

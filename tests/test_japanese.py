@@ -10,10 +10,15 @@ from app.core.database import Base
 from app.modules.japanese import services, srs
 from app.modules.japanese.content import find_lesson, load_courses
 from app.modules.japanese.decks import USUALLY_KANA, lesson_words, load_decks, load_spellings, load_words
-from app.modules.japanese.examples import examples
+from app.modules.japanese.examples import examples, words_in
 from app.modules.japanese.kana import matches, to_hiragana
 from app.modules.japanese.kanji_tasks import exercise_key, has_kanji, lesson_exercises, tested
-from app.modules.japanese.models import JapaneseCard, JapaneseExerciseResult, JapaneseLessonProgress
+from app.modules.japanese.models import (
+    JapaneseCard,
+    JapaneseExerciseResult,
+    JapaneseLessonProgress,
+    JapaneseStudyDay,
+)
 from app.modules.japanese.spelling import segments, task_view
 
 # Hiragana, katakana and the long vowel mark.
@@ -258,6 +263,7 @@ class _DatabaseCase(unittest.TestCase):
                 JapaneseLessonProgress.__table__,
                 JapaneseCard.__table__,
                 JapaneseExerciseResult.__table__,
+                JapaneseStudyDay.__table__,
             ],
         )
         session = Session(engine)
@@ -305,6 +311,15 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(12, services.new_allowance(12, services.SLOW_DOWN - 1))
         self.assertEqual(6, services.new_allowance(12, services.SLOW_DOWN))
         self.assertEqual(0, services.new_allowance(12, services.STOP_NEW))
+
+
+class WordsInTests(unittest.TestCase):
+    def test_a_line_names_its_words_and_not_its_particles(self):
+        keys = words_in("わたし は まいあさ コーヒー を のみます。")
+
+        self.assertIn("飲む:のむ", keys)
+        self.assertIn("毎朝:まいあさ", keys)
+        self.assertFalse(any(key.endswith(":は") for key in keys))
 
 
 class ExampleTests(unittest.TestCase):
@@ -366,6 +381,47 @@ class RepetitionTests(_DatabaseCase):
             due = await services.answer_card(self.db, 1, "c", None, start, already_known=True)
             self.assertEqual(start + srs.INTERVALS[srs.KNOWN], due)
             self.assertEqual(srs.KNOWN, (await services.started_cards(self.db, 1))["c"].stage)
+
+        asyncio.run(scenario())
+
+    def test_a_word_is_new_learning_known_or_hard(self):
+        word = load_words()[0]
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+
+        async def scenario():
+            self.assertEqual("new", services.word_status(word, {}))
+            await services.answer_card(self.db, 1, f"read:{word.key}", None, start)
+            self.assertEqual("learning", services.word_status(word, await services.started_cards(self.db, 1)))
+            moment = start
+            for _ in range(services.HARD):
+                moment += timedelta(minutes=5)
+                await services.answer_card(self.db, 1, f"read:{word.key}", False, moment)
+            self.assertEqual("hard", services.word_status(word, await services.started_cards(self.db, 1)))
+
+        asyncio.run(scenario())
+
+    def test_a_miss_in_a_lesson_brings_a_far_card_back_soon(self):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+
+        async def scenario():
+            await services.answer_card(self.db, 1, "far", None, start, already_known=True)
+            await services.answer_card(self.db, 1, "near", None, start)
+            await services.pull_forward(self.db, 1, {"far", "near", "missing"}, start)
+            started = await services.started_cards(self.db, 1)
+            self.assertEqual(start + services.PULL, services._aware(started["far"].due_at))
+            self.assertEqual(srs.KNOWN - 1, started["far"].stage)
+            self.assertEqual(start + srs.RETRY, services._aware(started["near"].due_at))
+
+        asyncio.run(scenario())
+
+    def test_study_days_are_kept_once_and_only_near_today(self):
+        now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+
+        async def scenario():
+            for day in ("2026-01-01", "2026-01-01", "2025-12-31", "2020-01-01", "garbage", None):
+                await services.record_day(self.db, 1, day, now)
+            self.assertEqual(["2025-12-31", "2026-01-01"], await services.study_days(self.db, 1))
+            self.assertEqual([], await services.study_days(self.db, 2))
 
         asyncio.run(scenario())
 

@@ -39,6 +39,11 @@ ruby.jpk.on rt, .jpk-open ruby.jpk rt { visibility: visible; }
     }
   }
   apply();
+  // The browser's calendar day, which the series of days studied is counted by.
+  window.japaneseDay = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
   // Once per window: pages may be swapped in without a reload, and two listeners would cancel out.
   if (!window.japaneseReadings) {
     window.japaneseReadings = true;

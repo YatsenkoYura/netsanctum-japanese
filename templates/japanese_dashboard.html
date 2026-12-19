@@ -23,6 +23,14 @@
     </span>
   </a>
 
+  <div class="mt-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+    <a href="/japanese/words#known" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-lg font-black text-white">{{ stats.known }}</span><span class="text-zinc-500">знаю из {{ stats.words }}</span></a>
+    <a href="/japanese/words#learning" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-lg font-black text-white">{{ stats.learning }}</span><span class="text-zinc-500">учу</span></a>
+    <a href="/japanese/words#hard" class="border border-zinc-800 bg-zinc-950 p-2 hover:border-teal-400"><span class="block text-lg font-black {% if stats.hard %}text-red-400{% else %}text-white{% endif %}">{{ stats.hard }}</span><span class="text-zinc-500">трудных</span></a>
+    <div class="border border-zinc-800 bg-zinc-950 p-2"><span class="block text-lg font-black text-white" id="streak" data-days='{{ stats.days|tojson }}'>0</span><span class="text-zinc-500" id="streak-label">дней подряд</span></div>
+  </div>
+  <p class="mt-2 text-xs text-zinc-500">За сутки придёт повторений: {{ stats.coming }}{% if stats.coming >= 50 %} — новые слова в это время будут приходить реже{% endif %}.</p>
+
   <h2 class="mt-6 font-mono text-sm font-bold uppercase tracking-wider text-teal-400">Колоды по отдельности · N5</h2>
   <ul class="mt-3 space-y-2">
     {% for item in decks %}
@@ -87,4 +95,20 @@
 
   <p class="mt-8 text-ui-10 text-zinc-600">Материал не проверен преподавателем.</p>
 </div>
+<script {% if csp_nonce() %}nonce="{{ csp_nonce() }}"{% endif %}>
+(function () {
+  // Days are the browser's own: counted here, against the local calendar.
+  const node = document.getElementById('streak');
+  const days = new Set(JSON.parse(node.dataset.days));
+  const key = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const day = new Date();
+  const today = days.has(key(day));
+  // A series not yet continued today is still unbroken until the day ends.
+  if (!today) day.setDate(day.getDate() - 1);
+  let count = 0;
+  while (days.has(key(day))) { count += 1; day.setDate(day.getDate() - 1); }
+  node.textContent = count;
+  document.getElementById('streak-label').textContent = today ? 'дней подряд · сегодня ✓' : (count ? 'дней подряд · сегодня ещё нет' : 'дней подряд');
+})();
+</script>
 {% endblock %}

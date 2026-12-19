@@ -57,3 +57,15 @@ class JapaneseExerciseResult(Base):
     correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
     answer: Mapped[str] = mapped_column(String(300), nullable=False)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class JapaneseStudyDay(Base):
+    """A day the owner studied, by the owner's own calendar: the series of days is counted from it."""
+
+    __tablename__ = "japanese_study_day"
+    __table_args__ = (UniqueConstraint("user_id", "day", name="uq_japanese_study_day_user_day"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    # YYYY-MM-DD as the browser saw it, so that midnight is the owner's.
+    day: Mapped[str] = mapped_column(String(10), nullable=False)

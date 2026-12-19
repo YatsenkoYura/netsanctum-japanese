@@ -40,10 +40,12 @@
   const el = id => document.getElementById('study-' + id);
   let card = null;
 
-  function button(label, handler) {
+  // key: the keyboard shortcut, shown on the button.
+  function button(label, handler, key) {
     const node = document.createElement('button');
     node.type = 'button';
-    node.textContent = label;
+    node.textContent = key ? `${label} · ${key === ' ' ? 'пробел' : key}` : label;
+    if (key) node.dataset.key = key;
     node.className = 'border border-zinc-700 bg-zinc-900 px-4 py-2 font-mono text-xs font-bold uppercase text-teal-400';
     node.addEventListener('click', handler);
     el('buttons').append(node);
@@ -87,7 +89,7 @@
     return request(api + '/answer', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ card_id: card.id, ...body }),
+      body: JSON.stringify({ card_id: card.id, day: window.japaneseDay(), ...body }),
     });
   }
 
@@ -125,9 +127,9 @@
     button('Показать ответ', () => {
       reveal();
       el('buttons').replaceChildren();
-      button('Не знал', () => grade(false));
-      button('Знал', () => grade(true));
-    });
+      button('Не знал', () => grade(false), '1');
+      button('Знал', () => grade(true), '2');
+    }, ' ');
   }
 
   function firstShowing() {
@@ -144,9 +146,9 @@
       show('meaning', card.meaning);
     }
     example(card.example, card.example_ru);
-    button('Запомнил', () => send({}).then(next).catch(fail));
+    button('Запомнил', () => send({}).then(next).catch(fail), ' ');
     // Asked again in a week instead of today: a miss then brings it back as usual.
-    button('Уже знаю', () => send({ already_known: true }).then(next).catch(fail));
+    button('Уже знаю', () => send({ already_known: true }).then(next).catch(fail), '2');
   }
 
   function typedQuestion() {
@@ -176,7 +178,8 @@
       return;
     }
     if (card.new) return firstShowing();
-    show('label', card.topic);
+    show('label', (card.hard ? 'трудное слово · ' : '') + card.topic);
+    el('label').style.color = card.hard ? '#f87171' : '';
     if (card.typed) return typedQuestion();
     selfGraded();
   }
@@ -194,14 +197,23 @@
       el('verdict').style.color = result.correct ? '#2dd4bf' : '#f87171';
       example(result.example, result.example_ru);
       if (result.recorded) {
-        button('Дальше', () => next().catch(fail)).focus();
+        button('Дальше', () => next().catch(fail), ' ').focus();
       } else {
-        button('Дальше', () => grade(false)).focus();
-        button('Засчитать: опечатка', () => grade(true));
+        button('Дальше', () => grade(false), ' ').focus();
+        button('Засчитать: опечатка', () => grade(true), '2');
       }
     }).catch(fail);
   });
 
+  // Space for the main button, 1 and 2 for the others; typing in the answer field is left alone.
+  document.addEventListener('keydown', event => {
+    if (event.target.closest('input, textarea') || (event.key === 'Enter' && event.target.closest('button')) || event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = event.key === 'Enter' ? ' ' : event.key;
+    const target = el('buttons').querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (!target) return;
+    event.preventDefault();
+    target.click();
+  });
   next().catch(fail);
 })();
 </script>

@@ -13,6 +13,8 @@ class CardView(BaseModel):
     speak: str
     typed: bool
     new: bool
+    # Missed often: the page says so, to slow down on it.
+    hard: bool = False
     # A sentence from the lessons: (text, reading) pieces, the reading empty where none is needed.
     example: list[tuple[str, str]] = []
     example_ru: str = ""
@@ -34,6 +36,8 @@ class CardAnswer(BaseModel):
     known: bool | None = None
     # On a first showing: the learner knows the word already.
     already_known: bool = False
+    # The browser's calendar day, for the series of days studied.
+    day: str | None = Field(default=None, max_length=10)
 
 
 class CardResult(BaseModel):
@@ -50,6 +54,7 @@ class CardResult(BaseModel):
 class ExerciseAnswer(BaseModel):
     index: int = Field(ge=0)
     answer: str = Field(max_length=300)
+    day: str | None = Field(default=None, max_length=10)
 
 
 class Verdict(BaseModel):

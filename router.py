@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -18,7 +18,7 @@ from app.modules.japanese.decks import (
     load_spellings,
     load_words,
 )
-from app.modules.japanese.examples import examples
+from app.modules.japanese.examples import examples, words_in
 from app.modules.japanese.kana import matches, to_hiragana
 from app.modules.japanese.kanji_tasks import exercise_key, has_kanji, lesson_exercises
 from app.modules.japanese.schemas import CardAnswer, CardResult, CardView, ExerciseAnswer, NextCard, Verdict
@@ -80,7 +80,7 @@ def _queue(deck: Deck, started, now):
     return services.deck_queue(deck, started, now)
 
 
-def _card_view(card: Card, new: bool) -> CardView:
+def _card_view(card: Card, new: bool, row=None) -> CardView:
     typed = bool(card.answers) and not new
     # A typed question must not carry its own answer to the page.
     hidden = {"reading", "speak"} if typed else set()
@@ -95,7 +95,10 @@ def _card_view(card: Card, new: bool) -> CardView:
     if typed and card.id.startswith(("hiragana:", "katakana:")):
         values["speak"] = ""
     # The example of a word to be recalled contains the word: it comes with the verdict.
-    return CardView(id=card.id, typed=typed, new=new, **values, **({} if typed else _example(card)))
+    hard = bool(row and row.lapses >= services.HARD)
+    return CardView(
+        id=card.id, typed=typed, new=new, hard=hard, **values, **({} if typed else _example(card))
+    )
 
 
 def _typed_is_correct(card: Card, answer: str) -> bool:
@@ -123,6 +126,14 @@ async def japanese_dashboard(
     }
     today_due, today_new, today_early = services.today_queue(_today(), started, now)
     today = {"due": len(today_due) + len(today_early), "new": len(today_new)}
+    statuses = [services.word_status(word, started) for word in load_words()]
+    soon = now + timedelta(days=1)
+    stats = {
+        "words": len(statuses),
+        **{status: statuses.count(status) for status in ("learning", "known", "hard")},
+        "coming": services.coming(_today(), started, now, soon),
+        "days": await services.study_days(db, user.id),
+    }
     decks = []
     for deck in (deck for deck in load_decks().values() if not deck.lesson):
         due, fresh, early = services.deck_queue(deck, started, now)
@@ -132,7 +143,14 @@ async def japanese_dashboard(
         request,
         "japanese_dashboard.html",
         _context(
-            request, user, courses=load_courses(), completed=completed, decks=decks, words=words, today=today
+            request,
+            user,
+            courses=load_courses(),
+            completed=completed,
+            decks=decks,
+            words=words,
+            today=today,
+            stats=stats,
         ),
     )
 
@@ -145,11 +163,26 @@ async def japanese_study(deck_id: str, request: Request, user=Depends(get_curren
 
 
 @router.get("/japanese/words", response_class=HTMLResponse, include_in_schema=False)
-async def japanese_words(request: Request, user=Depends(get_current_user)):
+async def japanese_words(
+    request: Request,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    started = await services.started_cards(db, user.id)
     topics: dict[str, list] = {}
+    counts = {"new": 0, "learning": 0, "known": 0, "hard": 0}
     for word in load_words():
-        topics.setdefault(word.topic, []).append(word)
-    return templates.TemplateResponse(request, "japanese_words.html", _context(request, user, topics=topics))
+        status = services.word_status(word, started)
+        counts[status] += 1
+        topics.setdefault(word.topic, []).append({"word": word, "status": status, **_example_of(word)})
+    return templates.TemplateResponse(
+        request, "japanese_words.html", _context(request, user, topics=topics, counts=counts)
+    )
+
+
+def _example_of(word) -> dict:
+    found = examples().get(word.key)
+    return {"example": found[0], "example_ru": found[1]} if found else {}
 
 
 @router.get("/japanese/extra", response_class=HTMLResponse, include_in_schema=False)
@@ -171,7 +204,7 @@ async def japanese_next_card(
     return NextCard(
         due=len(due) + len(early),
         new=len(fresh),
-        card=_card_view(card, card.id not in started) if card else None,
+        card=_card_view(card, card.id not in started, started.get(card.id)) if card else None,
         held_back=not fresh and unstarted and len(due) >= services.SLOW_DOWN,
     )
 
@@ -186,6 +219,7 @@ async def japanese_answer_card(
     card = next((card for card in _require_deck(deck_id).cards if card.id == answer.card_id), None)
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
+    await services.record_day(db, user.id, answer.day, datetime.now(UTC))
     known = answer.known
     shown = {"reading": card.reading, "speak": card.speak, **_example(card)}
     if answer.typed is not None:
@@ -263,8 +297,15 @@ async def japanese_check_exercise(
         correct = False
     else:
         correct = matches(answer.answer, exercise.answers, load_spellings())
+    now = datetime.now(UTC)
+    await services.record_day(db, user.id, answer.day, now)
+    if not correct:
+        # The words of the right answer were not there when needed: their cards come back soon.
+        text = f"{exercise.answers[0]} {exercise.ja if exercise.kanji == 'writing' else ''}"
+        cards = {f"{side}:{key}" for key in words_in(text) for side in ("read", "write")}
+        await services.pull_forward(db, user.id, cards, now)
     await services.save_exercise_result(
-        db, user.id, lesson_id, exercise_key(exercise), correct, answer.answer, datetime.now(UTC)
+        db, user.id, lesson_id, exercise_key(exercise), correct, answer.answer, now
     )
     return Verdict(correct=correct, expected=_expected(course, index, exercise))
 

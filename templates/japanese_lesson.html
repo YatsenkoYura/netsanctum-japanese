@@ -267,7 +267,7 @@
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ index: Number(item.dataset.index), answer }),
+        body: JSON.stringify({ index: Number(item.dataset.index), answer, day: window.japaneseDay() }),
       });
       if (!response.ok) throw new Error(response.status);
       const result = await response.json();

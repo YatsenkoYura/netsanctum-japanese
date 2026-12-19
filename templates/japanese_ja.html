@@ -6,3 +6,10 @@
 <span class="{{ classes }}" lang="ja">{{ text }}</span>
 {%- endif %}
 {%- endmacro %}
+
+{# Text cut into (text, reading) pieces: kanji open their reading on a tap. No spaces between pieces. #}
+{% macro pieces(parts) -%}
+{%- for text, reading in parts -%}
+{%- if reading -%}<ruby class="jpk">{{ text }}<rt>{{ reading }}</rt></ruby>{%- else -%}{{ text }}{%- endif -%}
+{%- endfor -%}
+{%- endmacro %}
