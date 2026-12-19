@@ -19,6 +19,7 @@ from app.modules.japanese.decks import (
 )
 from app.modules.japanese.kana import matches, to_hiragana
 from app.modules.japanese.schemas import CardAnswer, CardResult, CardView, ExerciseAnswer, NextCard, Verdict
+from app.modules.japanese.spelling import plain, segments, task_view
 
 router = APIRouter()
 
@@ -168,6 +169,9 @@ async def japanese_lesson(
         }
         for word in lesson_words().get(lesson_id, ())
     ]
+    lesson = course.lessons[index]
+    # The first two lessons teach the kana themselves.
+    spell = plain if index < 2 else segments
     return templates.TemplateResponse(
         request,
         "japanese_lesson.html",
@@ -175,8 +179,10 @@ async def japanese_lesson(
             request,
             user,
             course=course,
-            lesson=course.lessons[index],
+            lesson=lesson,
             words=words,
+            spell=spell,
+            shown=[task_view(e.type, e.question, e.ja, e.model, e.options, spell) for e in lesson.exercises],
             done=lesson_id in completed,
             previous_lesson=course.lessons[index - 1] if index else None,
             next_lesson=course.lessons[index + 1] if index + 1 < len(course.lessons) else None,

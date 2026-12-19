@@ -12,6 +12,7 @@ from app.modules.japanese.content import find_lesson, load_courses
 from app.modules.japanese.decks import lesson_words, load_decks, load_spellings, load_words
 from app.modules.japanese.kana import matches
 from app.modules.japanese.models import JapaneseCard, JapaneseLessonProgress
+from app.modules.japanese.spelling import segments, task_view
 
 # Hiragana, katakana and the long vowel mark.
 KANA = re.compile(r"^[ぁ-ゖァ-ヺー]+$")
@@ -96,6 +97,27 @@ class KanaTests(unittest.TestCase):
         self.assertEqual("たべる", words["食べる"])
         self.assertEqual("こーひー", words["コーヒー"])
         self.assertEqual("", words["これ"])
+
+
+class SpellingTests(unittest.TestCase):
+    def test_known_words_are_shown_with_kanji_and_keep_their_reading(self):
+        line = segments("こうえん へ さんぽ に いったり、 ほん を よんだり します。")
+
+        self.assertEqual("公園 へ 散歩 に 行ったり、 本 を 読んだり します。", "".join(text for text, _ in line))
+        self.assertIn(("公園", "こうえん"), line)
+
+    def test_a_kanji_never_points_at_the_right_option(self):
+        view = task_view("choice", "かえります →", "", "", ("かえいて", "かえて", "かえって"))
+
+        self.assertEqual(["かえいて", "かえて", "かえって"], ["".join(t for t, _ in p) for _, p in view["options"]])
+
+    def test_every_task_keeps_its_options_apart(self):
+        for course in load_courses():
+            for lesson in course.lessons:
+                for e in lesson.exercises:
+                    view = task_view(e.type, e.question, e.ja, e.model, e.options)
+                    shown = ["".join(text for text, _ in pieces) for _, pieces in view["options"]]
+                    self.assertEqual(len(set(e.options)), len(set(shown)), f"{lesson.id}: {shown}")
 
 
 class ContentTests(unittest.TestCase):

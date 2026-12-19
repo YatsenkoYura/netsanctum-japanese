@@ -2,6 +2,13 @@
 {% from "japanese_ja.html" import ja %}
 {% block title %}{{ lesson.title }} — NetSanctum{% endblock %}
 
+{# Kanji with their reading hidden until a tap. No spaces may creep in between the pieces. #}
+{% macro written(pieces) -%}
+{%- for text, reading in pieces -%}
+{%- if reading -%}<ruby class="jpk">{{ text }}<rt>{{ reading }}</rt></ruby>{%- else -%}{{ text }}{%- endif -%}
+{%- endfor -%}
+{%- endmacro %}
+
 {% macro heading(text) %}
 <h2 class="mt-8 border-b border-zinc-800 pb-1 font-mono text-sm font-bold uppercase tracking-wider text-teal-400">{{ text }}</h2>
 {% endmacro %}
@@ -12,23 +19,24 @@
 
 {% macro phrase(item) %}
 <div class="mt-3 border-l-2 border-zinc-700 pl-3">
-  <div class="text-zinc-200">{{ ja(item.ja, item.hiragana, "jp") }}{{ say(item.ja) }}</div>
+  <div class="text-zinc-200"><span class="jp" lang="ja">{{ written(spell(item.ja)) }}</span>{{ say(item.ja) }}</div>
   <details><summary class="cursor-pointer text-xs text-zinc-600">перевод</summary><div class="text-sm text-zinc-300">{{ item.ru }}</div></details>
 </div>
 {% endmacro %}
 
 {% macro task(exercise, index) %}
+{% set view = shown[index] %}
     <li class="border border-zinc-800 bg-zinc-950 p-3" data-index="{{ index }}" data-type="{{ exercise.type }}" {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
-      <p class="text-sm text-zinc-200">{{ index + 1 }}. {{ exercise.question }}</p>
-      {% if exercise.ja %}<p class="jp mt-2 whitespace-pre-line text-white" lang="ja">{{ exercise.ja }}</p>{% endif %}
+      <p class="text-sm text-zinc-200">{{ index + 1 }}. {{ written(view.question) }}</p>
+      {% if exercise.ja %}<p class="jp mt-2 whitespace-pre-line text-white" lang="ja">{{ written(view.ja) }}</p>{% endif %}
       {% if exercise.type == "choice" %}
       <div class="mt-2 flex flex-wrap gap-2">
-        {% for option in exercise.options %}<button type="button" data-answer="{{ option }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400">{{ option }}</button>{% endfor %}
+        {% for option, pieces in view.options %}<button type="button" data-answer="{{ option }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400">{{ written(pieces) }}</button>{% endfor %}
       </div>
       {% elif exercise.type == "order" %}
       <div class="jp-small mt-2 min-h-8 border-b border-zinc-700 pb-1 text-white" lang="ja" data-line></div>
       <div class="mt-2 flex flex-wrap gap-2">
-        {% for tile in exercise.options %}<button type="button" data-tile="{{ tile }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400" lang="ja">{{ tile }}</button>{% endfor %}
+        {% for tile, pieces in view.options %}<button type="button" data-tile="{{ tile }}" data-shown="{% for text, _ in pieces %}{{ text }}{% endfor %}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400" lang="ja">{{ written(pieces) }}</button>{% endfor %}
       </div>
       <div class="mt-2 flex gap-2 font-mono text-xs uppercase">
         <button type="button" data-check class="border border-zinc-700 px-3 py-1 text-teal-400">Проверить</button>
@@ -115,7 +123,7 @@
   {% if passage.kind == "reading" %}
   {{ heading("Чтение: " ~ passage.title) }}
   <p class="mt-2 text-xs text-zinc-500">Прочитайте сами и ответьте на вопросы ниже. Перевод открывайте после.</p>
-  <div class="jp mt-3 text-zinc-200" lang="ja">{% for line in passage.lines %}<p>{{ line.ja }}</p>{% endfor %}</div>
+  <div class="jp mt-3 text-zinc-200" lang="ja">{% for line in passage.lines %}<p>{{ written(spell(line.ja)) }}</p>{% endfor %}</div>
   <details class="mt-2"><summary class="cursor-pointer text-xs text-zinc-600">перевод</summary>
     {% for line in passage.lines %}<p class="mt-1 text-sm text-zinc-300">{{ line.ru }}</p>{% endfor %}
   </details>
@@ -146,7 +154,7 @@
     {% for source, group in drills|groupby("source") %}
     <details class="mt-3 border border-zinc-800 bg-zinc-950">
       <summary class="cursor-pointer px-3 py-2 text-xs text-zinc-500">{{ source }} · {{ group|length }}</summary>
-      <p class="jp-small whitespace-pre-line border-t border-zinc-800 px-3 py-2 text-zinc-300" lang="ja">{{ group[0].model }}</p>
+      <p class="jp-small whitespace-pre-line border-t border-zinc-800 px-3 py-2 text-zinc-300" lang="ja">{{ written(shown[lesson.exercises.index(group[0])].model) }}</p>
       <ol class="space-y-2 p-2">
         {% for exercise in group %}{{ task(exercise, lesson.exercises.index(exercise)) }}{% endfor %}
       </ol>
@@ -196,6 +204,8 @@
       if (!response.ok) throw new Error(response.status);
       const result = await response.json();
       verdict.textContent = result.correct ? `✓ Верно: ${result.expected}` : `✗ Правильный вариант: ${result.expected}`;
+      // Answered: the readings on the buttons no longer give anything away.
+      item.classList.add('jpk-open');
       verdict.style.color = result.correct ? '#2dd4bf' : '#f87171';
       if (result.correct) right.add(item.dataset.index); else right.delete(item.dataset.index);
       document.getElementById('score').textContent = `Верно: ${right.size} из ${list.querySelectorAll('li[data-index]:not(.hidden)').length}`;
@@ -212,15 +222,17 @@
     if (target.dataset.answer !== undefined) {
       check(item, target.dataset.answer);
     } else if (target.dataset.tile !== undefined) {
-      line.textContent = `${line.textContent} ${target.dataset.tile}`.trim();
+      line.dataset.kana = `${line.dataset.kana || ''} ${target.dataset.tile}`.trim();
+      line.textContent = `${line.textContent} ${target.dataset.shown}`.trim();
       target.disabled = true;
       target.style.opacity = '0.35';
     } else if (target.dataset.reset !== undefined) {
       line.textContent = '';
+      line.dataset.kana = '';
       item.querySelectorAll('[data-tile]').forEach(tile => { tile.disabled = false; tile.style.opacity = ''; });
       item.querySelector('[data-verdict]').textContent = '';
     } else if (target.dataset.check !== undefined && line.textContent) {
-      check(item, line.textContent);
+      check(item, line.dataset.kana);
     }
   });
 
