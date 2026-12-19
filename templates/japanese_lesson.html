@@ -114,6 +114,7 @@
     <li class="border border-zinc-800 bg-zinc-950 p-3" data-index="{{ loop.index0 }}" data-type="{{ exercise.type }}" {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
       <p class="text-sm text-zinc-200">{{ loop.index }}. {{ exercise.question }}</p>
       {% if exercise.ja %}<p class="jp mt-2 whitespace-pre-line text-white" lang="ja">{{ exercise.ja }}</p>{% endif %}
+      {% if exercise.source %}<p class="mt-1 text-xs text-zinc-600">{{ exercise.source }}</p>{% endif %}
       {% if exercise.type == "choice" %}
       <div class="mt-2 flex flex-wrap gap-2">
         {% for option in exercise.options %}<button type="button" data-answer="{{ option }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400">{{ option }}</button>{% endfor %}
@@ -139,6 +140,13 @@
     {% endfor %}
   </ol>
   <p class="mt-3 text-sm text-zinc-400" id="score"></p>
+  {% if lesson.exercises|selectattr("source")|list %}
+  <p class="mt-2 text-xs text-zinc-600">Задания с пометкой «Konomi» взяты из учебника Emiko Konomi,
+    <a href="https://pdxscholar.library.pdx.edu/pdxopen/" target="_blank" rel="noopener noreferrer" class="text-teal-400">Beginning Japanese for Professionals: Book 1</a>
+    (Portland State University), лицензия
+    <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer" class="text-teal-400">CC BY-NC 4.0</a>.
+    Изменены: записаны каной, часть слов и форм заменена, добавлена проверка ответа.</p>
+  {% endif %}
   {% endif %}
 
   <form method="post" action="/japanese/lessons/{{ lesson.id }}/progress" class="mt-8">

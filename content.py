@@ -55,6 +55,8 @@ class Exercise(_Strict):
     question: str
     # A Japanese prompt shown under the question, so that the task itself is in Japanese.
     ja: str = ""
+    # The textbook an adapted task comes from; its licence asks for the credit to be shown.
+    source: str = ""
     options: tuple[str, ...] = ()
     answers: tuple[str, ...] = Field(min_length=1)
     # Asks about a listening passage, so it needs the voice as well.

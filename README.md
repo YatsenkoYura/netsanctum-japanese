@@ -21,6 +21,10 @@ The lessons and word meanings are an unofficial draft that no teacher or native 
 reviewed. Kanji readings come from KANJIDIC2, © Electronic Dictionary Research and Development
 Group, CC BY-SA 4.0.
 
+Exercises marked "Konomi" are adapted from Emiko Konomi, *Beginning Japanese for Professionals:
+Book 1* (Portland State University), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/):
+written in kana, with some words and forms changed. They may not be used commercially.
+
 ## Checks
 
 Enable them once after cloning: `pre-commit install`.
