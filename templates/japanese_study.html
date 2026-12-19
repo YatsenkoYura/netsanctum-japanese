@@ -1,0 +1,156 @@
+{% extends module_base|default("base.html") %}
+{% block title %}{{ deck.title }} — NetSanctum{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-md py-4 text-center" id="study" data-deck="{{ deck.id }}">
+  <div class="flex items-baseline justify-between gap-3 font-mono text-xs uppercase">
+    <a href="/japanese" class="text-zinc-500 hover:text-teal-400">‹ Японский</a>
+    <span class="text-zinc-500" id="study-count"></span>
+  </div>
+  <h1 class="mt-2 text-sm font-bold text-zinc-300">{{ deck.title }}</h1>
+
+  <div class="mt-4 border border-zinc-800 bg-zinc-950 p-6">
+    <div class="font-mono text-ui-10 uppercase text-zinc-600" id="study-label"></div>
+    <div class="mt-2 text-6xl" id="study-picture"></div>
+    <div class="mt-3 text-5xl text-white" id="study-front" lang="ja"></div>
+    <div class="mt-3 text-xl text-zinc-300" id="study-reading" lang="ja"></div>
+    <div class="mt-2 text-base text-zinc-300" id="study-meaning"></div>
+    <button type="button" id="study-say" data-say="" class="hidden mt-3 border border-zinc-700 px-3 py-1 text-sm text-zinc-300">🔊 Слушать</button>
+    <p class="mt-3 text-sm font-bold" id="study-verdict" role="status"></p>
+  </div>
+
+  <form id="study-form" class="mt-3 flex gap-2 hidden" autocomplete="off">
+    <input id="study-input" class="min-w-0 flex-1 border border-zinc-700 bg-black px-3 py-2 text-lg text-white" autocapitalize="off" spellcheck="false" aria-label="Ответ">
+    <button type="submit" class="border border-zinc-700 bg-zinc-900 px-4 font-mono text-xs font-bold uppercase text-teal-400">Проверить</button>
+  </form>
+  <div class="mt-3 flex justify-center gap-2" id="study-buttons"></div>
+</div>
+
+{% include "japanese_speech.html" %}
+<script {% if csp_nonce() %}nonce="{{ csp_nonce() }}"{% endif %}>
+(function () {
+  const root = document.getElementById('study');
+  const api = '/api/japanese/decks/' + root.dataset.deck;
+  const el = id => document.getElementById('study-' + id);
+  let card = null;
+
+  function button(label, handler) {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.textContent = label;
+    node.className = 'border border-zinc-700 bg-zinc-900 px-4 py-2 font-mono text-xs font-bold uppercase text-teal-400';
+    node.addEventListener('click', handler);
+    el('buttons').append(node);
+    return node;
+  }
+
+  function show(name, text) { el(name).textContent = text || ''; }
+
+  function sayButton(text) {
+    el('say').dataset.say = text || '';
+    el('say').style.display = text ? '' : 'none';
+    window.japaneseSpeech.refresh();
+  }
+
+  async function request(url, options) {
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error(response.status);
+    return response.json();
+  }
+
+  function fail() { show('verdict', 'Не получилось связаться с сервером. Обновите страницу.'); }
+
+  async function send(body) {
+    el('buttons').replaceChildren();
+    return request(api + '/answer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card_id: card.id, ...body }),
+    });
+  }
+
+  const grade = known => send({ known }).then(next).catch(fail);
+
+  function reveal() {
+    show('front', card.front);
+    show('picture', card.picture);
+    show('reading', card.reading);
+    show('meaning', card.meaning);
+    sayButton(card.speak);
+  }
+
+  function selfGraded() {
+    // Comprehension: the Japanese is the question, everything else the answer.
+    show('front', card.front);
+    button('Показать ответ', () => {
+      reveal();
+      el('buttons').replaceChildren();
+      button('Не знал', () => grade(false));
+      button('Знал', () => grade(true));
+    });
+  }
+
+  function firstShowing() {
+    show('label', 'новая карточка · ' + card.topic);
+    show('front', card.front);
+    show('picture', card.picture);
+    show('reading', card.reading);
+    sayButton(card.speak);
+    window.japaneseSpeech.say(card.speak);
+    // With a picture the translation waits for a tap; without one it is shown at once.
+    if (card.picture && card.meaning) {
+      const peek = button('Показать перевод', () => { show('meaning', card.meaning); peek.remove(); });
+    } else {
+      show('meaning', card.meaning);
+    }
+    button('Запомнил', () => send({}).then(next).catch(fail));
+  }
+
+  function typedQuestion() {
+    show('front', card.front);
+    show('picture', card.picture);
+    show('meaning', card.meaning);
+    el('form').classList.remove('hidden');
+    el('input').value = '';
+    el('input').placeholder = card.front ? 'ка или ka' : 'хираганой или латиницей';
+    el('input').focus();
+  }
+
+  async function next() {
+    for (const name of ['label', 'picture', 'front', 'reading', 'meaning', 'verdict']) show(name, '');
+    el('buttons').replaceChildren();
+    el('form').classList.add('hidden');
+    sayButton('');
+    const state = await request(api + '/next');
+    el('count').textContent = `повторить ${state.due} · новых ${state.new}`;
+    card = state.card;
+    if (!card) {
+      show('label', 'На сегодня всё');
+      show('meaning', 'Повторять пока нечего. Загляните позже.');
+      return;
+    }
+    if (card.new) return firstShowing();
+    show('label', card.topic);
+    if (card.typed) return typedQuestion();
+    selfGraded();
+  }
+
+  el('form').addEventListener('submit', event => {
+    event.preventDefault();
+    const typed = el('input').value.trim();
+    if (!typed) return;
+    el('form').classList.add('hidden');
+    send({ typed }).then(result => {
+      show('reading', result.reading);
+      sayButton(result.speak);
+      window.japaneseSpeech.say(result.speak);
+      show('verdict', result.correct ? '✓ Верно' : '✗ Ваш ответ: ' + typed);
+      el('verdict').style.color = result.correct ? '#2dd4bf' : '#f87171';
+      button('Дальше', () => next().catch(fail)).focus();
+    }).catch(fail);
+  });
+
+  next().catch(fail);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,31 @@
+{# Speech comes from the device's own Japanese voice; without one the buttons stay hidden. #}
+<script {% if csp_nonce() %}nonce="{{ csp_nonce() }}"{% endif %}>
+window.japaneseSpeech = (function () {
+  const synth = window.speechSynthesis;
+  const voice = () => synth?.getVoices().find(item => item.lang.toLowerCase().startsWith('ja'));
+  function refresh() {
+    const ready = Boolean(voice());
+    document.querySelectorAll('[data-say]').forEach(button => button.classList.toggle('hidden', !ready));
+    document.querySelectorAll('[data-needs-voice]').forEach(item => item.classList.toggle('hidden', !ready));
+    document.querySelectorAll('[data-no-voice]').forEach(note => note.classList.toggle('hidden', ready));
+  }
+  function say(text) {
+    if (!synth || !text) return;
+    const utterance = new SpeechSynthesisUtterance(text.replace(/ /g, ''));
+    utterance.lang = 'ja-JP';
+    utterance.voice = voice() || null;
+    utterance.rate = 0.8;
+    synth.cancel();
+    synth.speak(utterance);
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-say]');
+    if (button) say(button.dataset.say);
+  });
+  synth?.addEventListener('voiceschanged', refresh);
+  // Voices load late on some systems.
+  setTimeout(refresh, 700);
+  refresh();
+  return { say, refresh };
+})();
+</script>

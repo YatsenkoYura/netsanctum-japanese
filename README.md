@@ -1,0 +1,26 @@
+# Japanese for NetSanctum
+
+Teaches Japanese in Russian, aiming at JLPT N5: spaced repetition for kana, words and kanji,
+lessons with grammar and checked exercises, reading and listening practice, and cheat sheets
+with links. Speech uses the device's Japanese voice.
+
+A module for [NetSanctum](https://github.com/YatsenkoYura/NetSanctum). Paste this address into
+the Control Center and rebuild:
+
+```
+https://github.com/YatsenkoYura/netsanctum-japanese.git
+```
+
+Or add it to `NETSANCTUM_EXTERNAL_MODULES` in `.env` and rebuild the image. Append
+`#<tag or commit>` to pin a version. The repository root is the module folder
+`app/modules/japanese`.
+
+## The material
+
+The lessons and word meanings are an unofficial draft that no teacher or native speaker has
+reviewed. Kanji readings come from KANJIDIC2, © Electronic Dictionary Research and Development
+Group, CC BY-SA 4.0.
+
+## Checks
+
+Enable them once after cloning: `pre-commit install`.

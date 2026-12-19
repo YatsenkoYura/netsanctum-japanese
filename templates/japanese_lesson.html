@@ -1,0 +1,184 @@
+{% extends module_base|default("base.html") %}
+{% block title %}{{ lesson.title }} — NetSanctum{% endblock %}
+
+{% macro heading(text) %}
+<h2 class="mt-8 border-b border-zinc-800 pb-1 font-mono text-sm font-bold uppercase tracking-wider text-teal-400">{{ text }}</h2>
+{% endmacro %}
+
+{% macro say(text) %}
+<button type="button" data-say="{{ text }}" class="hidden ml-2 text-sm" aria-label="Слушать">🔊</button>
+{% endmacro %}
+
+{% macro phrase(item) %}
+<div class="mt-3 border-l-2 border-zinc-700 pl-3">
+  <div class="text-lg text-zinc-200"><span lang="ja">{{ item.ja }}</span>{{ say(item.ja) }}</div>
+  <div class="text-xs text-zinc-500">{{ item.transcription }}</div>
+  <details><summary class="cursor-pointer text-xs text-zinc-600">перевод</summary><div class="text-sm text-zinc-300">{{ item.ru }}</div></details>
+</div>
+{% endmacro %}
+
+{% block content %}
+<article class="mx-auto max-w-3xl py-4">
+  <a href="/japanese" class="font-mono text-xs uppercase text-zinc-500 hover:text-teal-400">‹ {{ course.title }}</a>
+  <h1 class="mt-2 text-xl font-black text-white">{{ lesson.title }}</h1>
+  <p class="mt-1 text-sm text-zinc-500">{{ lesson.summary }}</p>
+  <p class="mt-1 hidden text-xs text-zinc-600" data-no-voice>На этом устройстве нет японского голоса, поэтому звук и задания на слух отключены.</p>
+
+  {% for block in lesson.theory %}
+  {{ heading(block.heading) }}
+  {% for paragraph in block.paragraphs %}<p class="mt-3 text-sm text-zinc-300">{{ paragraph }}</p>{% endfor %}
+  {% endfor %}
+
+  {% if lesson.grammar %}
+  {{ heading("Грамматика") }}
+  {% for point in lesson.grammar %}
+  <div class="mt-3 border border-zinc-800 bg-zinc-950 p-3">
+    <div class="text-lg font-bold text-white">{{ point.pattern }}</div>
+    <p class="mt-1 text-sm text-zinc-300">{{ point.explanation }}</p>
+    {% for example in point.examples %}{{ phrase(example) }}{% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {% if lesson.dialogue %}
+  {{ heading("Диалог") }}
+  <p class="mt-2 text-xs text-zinc-500">Сначала прочитайте и послушайте, потом откройте перевод.</p>
+  {% for line in lesson.dialogue %}{{ phrase(line) }}{% endfor %}
+  {% endif %}
+
+  {% if lesson.vocabulary %}
+  {{ heading("Слова урока") }}
+  <ul class="mt-3 divide-y divide-zinc-800 border border-zinc-800 bg-zinc-950">
+    {% for item in lesson.vocabulary %}
+    <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2">
+      <span class="text-lg text-white" lang="ja">{{ item.ja }}</span>
+      <span class="text-xs text-zinc-500">{{ item.transcription }}</span>
+      <span class="text-sm text-zinc-300">{{ item.ru }}</span>
+      <button type="button" data-say="{{ item.ja }}" class="hidden ml-auto text-sm" aria-label="Слушать">🔊</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% for passage in lesson.passages %}
+  {% if passage.kind == "reading" %}
+  {{ heading("Чтение: " ~ passage.title) }}
+  <p class="mt-2 text-xs text-zinc-500">Прочитайте сами и ответьте на вопросы ниже. Перевод открывайте после.</p>
+  <div class="mt-3 text-lg leading-loose text-zinc-200" lang="ja">{% for line in passage.lines %}<p>{{ line.ja }}</p>{% endfor %}</div>
+  <details class="mt-2"><summary class="cursor-pointer text-xs text-zinc-600">перевод</summary>
+    {% for line in passage.lines %}<p class="mt-1 text-sm text-zinc-300">{{ line.ru }}</p>{% endfor %}
+  </details>
+  {% else %}
+  <div data-needs-voice>
+    {{ heading("Аудирование: " ~ passage.title) }}
+    <p class="mt-2 text-xs text-zinc-500">Слушайте, сколько нужно, и ответьте на вопросы ниже. Текст открывайте после.</p>
+    <button type="button" data-say="{{ passage.lines|map(attribute='ja')|join(' ') }}" class="hidden mt-3 border border-zinc-700 px-3 py-1 text-sm text-zinc-300">🔊 Слушать</button>
+    <details class="mt-2"><summary class="cursor-pointer text-xs text-zinc-600">текст и перевод</summary>
+      {% for line in passage.lines %}{{ phrase(line) }}{% endfor %}
+    </details>
+  </div>
+  {% endif %}
+  {% endfor %}
+
+  {% if lesson.exercises %}
+  {{ heading("Упражнения") }}
+  <p class="mt-2 text-xs text-zinc-500">Писать можно каной, латиницей (watashi wa…) или как набирает японская клавиатура, с кандзи.</p>
+  <ol class="mt-3 space-y-2" id="exercises" data-lesson="{{ lesson.id }}">
+    {% for exercise in lesson.exercises %}
+    <li class="border border-zinc-800 bg-zinc-950 p-3" data-index="{{ loop.index0 }}" data-type="{{ exercise.type }}" {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
+      <p class="text-sm text-zinc-200">{{ loop.index }}. {{ exercise.question }}</p>
+      {% if exercise.type == "choice" %}
+      <div class="mt-2 flex flex-wrap gap-2">
+        {% for option in exercise.options %}<button type="button" data-answer="{{ option }}" class="border border-zinc-700 px-3 py-1 text-base text-zinc-200 hover:border-teal-400">{{ option }}</button>{% endfor %}
+      </div>
+      {% elif exercise.type == "order" %}
+      <div class="mt-2 min-h-8 border-b border-zinc-700 pb-1 text-lg text-white" data-line></div>
+      <div class="mt-2 flex flex-wrap gap-2">
+        {% for tile in exercise.options %}<button type="button" data-tile="{{ tile }}" class="border border-zinc-700 px-3 py-1 text-base text-zinc-200 hover:border-teal-400">{{ tile }}</button>{% endfor %}
+      </div>
+      <div class="mt-2 flex gap-2 font-mono text-xs uppercase">
+        <button type="button" data-check class="border border-zinc-700 px-3 py-1 text-teal-400">Проверить</button>
+        <button type="button" data-reset class="px-3 py-1 text-zinc-500">Сначала</button>
+      </div>
+      {% else %}
+      {% if exercise.type == "listen" %}<button type="button" data-say="{{ exercise.answers[0] }}" class="hidden mt-2 border border-zinc-700 px-3 py-1 text-sm text-zinc-300">🔊 Слушать</button>{% endif %}
+      <form class="mt-2 flex gap-2" autocomplete="off">
+        <input class="min-w-0 flex-1 border border-zinc-700 bg-black px-3 py-1 text-base text-white" autocapitalize="off" spellcheck="false" aria-label="Ответ">
+        <button type="submit" class="border border-zinc-700 px-3 font-mono text-xs uppercase text-teal-400">Проверить</button>
+      </form>
+      {% endif %}
+      <p class="mt-2 text-sm" role="status" data-verdict></p>
+    </li>
+    {% endfor %}
+  </ol>
+  <p class="mt-3 text-sm text-zinc-400" id="score"></p>
+  {% endif %}
+
+  <form method="post" action="/japanese/lessons/{{ lesson.id }}/progress" class="mt-8">
+    <input type="hidden" name="done" value="{{ 'false' if done else 'true' }}">
+    <button type="submit" class="border border-zinc-700 bg-zinc-900 px-4 py-2 font-mono text-xs font-bold uppercase text-teal-400 hover:border-teal-400">
+      {% if done %}✓ Пройден — снять отметку{% else %}Отметить пройденным{% endif %}
+    </button>
+  </form>
+
+  <nav class="mt-4 flex justify-between gap-3 font-mono text-xs uppercase text-zinc-500">
+    <span>{% if previous_lesson %}<a href="/japanese/lessons/{{ previous_lesson.id }}" class="hover:text-teal-400">‹ {{ previous_lesson.title }}</a>{% endif %}</span>
+    <span class="text-right">{% if next_lesson %}<a href="/japanese/lessons/{{ next_lesson.id }}" class="hover:text-teal-400">{{ next_lesson.title }} ›</a>{% endif %}</span>
+  </nav>
+</article>
+
+{% include "japanese_speech.html" %}
+<script {% if csp_nonce() %}nonce="{{ csp_nonce() }}"{% endif %}>
+(function () {
+  const list = document.getElementById('exercises');
+  if (!list) return;
+  const url = `/api/japanese/lessons/${list.dataset.lesson}/check`;
+  const right = new Set();
+
+  async function check(item, answer) {
+    const verdict = item.querySelector('[data-verdict]');
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index: Number(item.dataset.index), answer }),
+      });
+      if (!response.ok) throw new Error(response.status);
+      const result = await response.json();
+      verdict.textContent = result.correct ? `✓ Верно: ${result.expected}` : `✗ Правильный вариант: ${result.expected}`;
+      verdict.style.color = result.correct ? '#2dd4bf' : '#f87171';
+      if (result.correct) right.add(item.dataset.index); else right.delete(item.dataset.index);
+      document.getElementById('score').textContent = `Верно: ${right.size} из ${list.querySelectorAll(':scope > li:not(.hidden)').length}`;
+    } catch (error) {
+      verdict.textContent = 'Не получилось проверить. Обновите страницу.';
+    }
+  }
+
+  list.addEventListener('click', event => {
+    const target = event.target.closest('button');
+    const item = target?.closest('li');
+    if (!item) return;
+    const line = item.querySelector('[data-line]');
+    if (target.dataset.answer !== undefined) {
+      check(item, target.dataset.answer);
+    } else if (target.dataset.tile !== undefined) {
+      line.textContent = `${line.textContent} ${target.dataset.tile}`.trim();
+      target.disabled = true;
+      target.style.opacity = '0.35';
+    } else if (target.dataset.reset !== undefined) {
+      line.textContent = '';
+      item.querySelectorAll('[data-tile]').forEach(tile => { tile.disabled = false; tile.style.opacity = ''; });
+      item.querySelector('[data-verdict]').textContent = '';
+    } else if (target.dataset.check !== undefined && line.textContent) {
+      check(item, line.textContent);
+    }
+  });
+
+  list.addEventListener('submit', event => {
+    event.preventDefault();
+    const value = event.target.querySelector('input').value.trim();
+    if (value) check(event.target.closest('li'), value);
+  });
+})();
+</script>
+{% endblock %}

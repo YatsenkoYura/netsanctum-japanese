@@ -1,0 +1,236 @@
+import asyncio
+import re
+import unittest
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.core.database import Base
+from app.modules.japanese import services, srs
+from app.modules.japanese.content import find_lesson, load_courses
+from app.modules.japanese.decks import load_decks, load_spellings
+from app.modules.japanese.kana import matches, transcribe
+from app.modules.japanese.models import JapaneseCard, JapaneseLessonProgress
+
+# Hiragana, katakana and the long vowel mark.
+KANA = re.compile(r"^[ぁ-ゖァ-ヺー]+$")
+
+
+# Endings the lessons teach as rules: a new form of a known word is not a new word.
+_ENDINGS = (
+    ("ませんでした", ""), ("ましょう", ""), ("ました", ""), ("ません", ""), ("ます", ""),
+    ("くなかった", "い"), ("かった", "い"), ("くない", "い"), ("く", "い"),
+)  # fmt: skip
+
+
+# The same holds for these after a known name or number.
+_SUFFIXES = ("さん", "えん")
+
+
+def _words(text: str) -> set[str]:
+    found = set()
+    for word in re.findall(r"[ぁ-ゖァ-ヺー]+", text):
+        for suffix in _SUFFIXES:
+            word = word.removesuffix(suffix) or word
+        for ending, base in _ENDINGS:
+            if word.endswith(ending) and len(word) > len(ending):
+                word = word.removesuffix(ending) + base
+                break
+        found.add(word)
+    return found
+
+
+class _Session:
+    """The async calls the services make, over a synchronous SQLite session."""
+
+    def __init__(self, session: Session):
+        self.session = session
+
+    def add(self, instance):
+        self.session.add(instance)
+
+    async def commit(self):
+        self.session.commit()
+
+    async def execute(self, statement):
+        return self.session.execute(statement)
+
+    async def scalar(self, statement):
+        return self.session.scalar(statement)
+
+
+class KanaTests(unittest.TestCase):
+    def test_typed_latin_matches_kana(self):
+        for typed, answer in (
+            ("kitte", "きって"),
+            ("onna", "おんな"),
+            ("konnbanwa", "こんばんは"),
+            ("koohii", "コーヒー"),
+            ("watashi wa gakusei desu", "わたし は がくせい です。"),
+            ("hon o yomimasu", "ほん を よみます"),
+            ("shashin", "しゃしん"),
+        ):
+            self.assertTrue(matches(typed, (answer,)), typed)
+
+    def test_wrong_and_empty_answers_do_not_match(self):
+        self.assertFalse(matches("kite", ("きって",)))
+        self.assertFalse(matches("おばさん", ("おばあさん",)))
+        self.assertFalse(matches("  ", ("あ",)))
+
+    def test_typed_kanji_count_as_their_reading(self):
+        spellings = load_spellings()
+        for typed, answer in (
+            ("私はロシア人です。", "わたし は ロシアじん です"),
+            ("本を二冊買いました", "ほん を にさつ かいました"),
+            ("九時", "くじ"),
+            ("来ないでください", "こないで ください"),
+            ("食べて", "たべて"),
+        ):
+            self.assertTrue(matches(typed, (answer,), spellings), typed)
+        self.assertFalse(matches("飲んで", ("たべて",), spellings))
+
+    def test_transcription_follows_the_sound(self):
+        self.assertEqual("ватаси ва гакусэй дэс.", transcribe("わたし は がくせい です。"))
+        self.assertEqual("гаккоо э", transcribe("がっこう へ"))
+        self.assertEqual("самбяку", transcribe("さんびゃく"))
+        self.assertEqual("табэмас", transcribe("たべます"))
+
+
+class ContentTests(unittest.TestCase):
+    def test_every_exercise_accepts_its_own_answers(self):
+        for course in load_courses():
+            for lesson in course.lessons:
+                for exercise in lesson.exercises:
+                    if exercise.type == "choice":
+                        continue
+                    for answer in exercise.answers:
+                        self.assertTrue(matches(answer, exercise.answers), f"{lesson.id}: {answer}")
+
+    def test_japanese_in_lessons_has_no_kanji_or_latin(self):
+        for course in load_courses():
+            for lesson in course.lessons:
+                phrases = [
+                    *lesson.dialogue,
+                    *lesson.vocabulary,
+                    *(e for g in lesson.grammar for e in g.examples),
+                    *(line for p in lesson.passages for line in p.lines),
+                ]
+                for phrase in phrases:
+                    self.assertNotRegex(phrase.ja, r"[A-Za-zА-Яа-я一-龯]", f"{lesson.id}: {phrase.ja}")
+
+    def test_passages_use_only_what_was_taught_before(self):
+        for course in load_courses():
+            taught: set[str] = set()
+            for lesson in course.lessons:
+                for passage in lesson.passages:
+                    for line in passage.lines:
+                        self.assertEqual(set(), _words(line.ja) - taught, f"{lesson.id}: {line.ja}")
+                phrases = [*lesson.dialogue, *lesson.vocabulary, *(e for g in lesson.grammar for e in g.examples)]
+                texts = [phrase.ja for phrase in phrases]
+                texts += [paragraph for block in lesson.theory for paragraph in block.paragraphs]
+                texts += [point.explanation for point in lesson.grammar]
+                texts += [text for e in lesson.exercises for text in (e.question, *e.options, *e.answers)]
+                taught.update(*map(_words, texts))
+
+    def test_a_lesson_is_found_by_id(self):
+        course, index = find_lesson("n5-watashi-wa-desu")
+
+        self.assertEqual("n5-watashi-wa-desu", course.lessons[index].id)
+        self.assertIsNone(find_lesson("missing"))
+
+
+class DeckTests(unittest.TestCase):
+    def test_card_ids_are_unique_and_fit_the_column(self):
+        ids = [card.id for deck in load_decks().values() for card in deck.cards]
+
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertLessEqual(max(map(len, ids)), 64)
+
+    def test_word_readings_are_written_in_kana(self):
+        for card in load_decks()["words"].cards:
+            self.assertRegex(card.speak, KANA, card.front)
+
+    def test_writing_accepts_the_polite_form_and_synonyms(self):
+        cards = {card.id: card for card in load_decks()["write"].cards}
+        for card_id, answer in (
+            ("write:食べる:たべる", "たべます"),
+            ("write:帰る:かえる", "かえります"),
+            ("write:いる:いる:2", "いります"),
+            ("write:来る:くる", "きます"),
+            ("write:良い:よい", "いい"),
+        ):
+            self.assertIn(answer, cards[card_id].answers)
+
+    def test_every_kana_reading_is_accepted_in_latin(self):
+        for card in load_decks()["hiragana"].cards:
+            latin = card.reading.split(" · ")[1]
+            self.assertTrue(matches(latin, card.answers), card.front)
+
+
+class _DatabaseCase(unittest.TestCase):
+    def setUp(self):
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine, tables=[JapaneseLessonProgress.__table__, JapaneseCard.__table__])
+        session = Session(engine)
+        self.addCleanup(session.close)
+        self.db = _Session(session)
+
+
+class ProgressTests(_DatabaseCase):
+    def test_marking_is_idempotent_and_per_user(self):
+        async def scenario():
+            await services.set_lesson_completed(self.db, 1, "n5-hiragana-a-ka", True)
+            await services.set_lesson_completed(self.db, 1, "n5-hiragana-a-ka", True)
+            self.assertEqual({"n5-hiragana-a-ka"}, await services.completed_lesson_ids(self.db, 1))
+            self.assertEqual(set(), await services.completed_lesson_ids(self.db, 2))
+
+            await services.set_lesson_completed(self.db, 1, "n5-hiragana-a-ka", False)
+            self.assertEqual(set(), await services.completed_lesson_ids(self.db, 1))
+
+        asyncio.run(scenario())
+
+
+class RepetitionTests(_DatabaseCase):
+    def test_a_card_climbs_and_falls_back(self):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+
+        async def scenario():
+            answer = services.answer_card
+            self.assertEqual(start + srs.RETRY, await answer(self.db, 1, "c", None, start))
+            later = start + srs.RETRY
+            due = await answer(self.db, 1, "c", True, later)
+            self.assertEqual(later + srs.INTERVALS[1], due)
+            # A repeated request before the card is due moves nothing.
+            self.assertEqual(due, await answer(self.db, 1, "c", True, later))
+            self.assertEqual(due + srs.RETRY, await answer(self.db, 1, "c", False, due))
+
+        asyncio.run(scenario())
+
+    def test_new_cards_are_limited_and_writing_waits_for_reading(self):
+        decks = load_decks()
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+
+        async def scenario():
+            deck = decks["words"]
+            for card in deck.cards[: deck.daily_new]:
+                await services.answer_card(self.db, 1, card.id, None, start)
+            started = await services.started_cards(self.db, 1)
+            due, fresh, early = services.deck_queue(deck, started, start)
+            self.assertEqual((0, 0, deck.daily_new), (len(due), len(fresh), len(early)))
+            self.assertEqual([], services.deck_queue(decks["write"], started, start)[1])
+
+            first = deck.cards[0].id
+            moment = start
+            for _ in range(srs.LEARNED):
+                moment = await services.answer_card(self.db, 1, first, True, moment + timedelta(days=30))
+            started = await services.started_cards(self.db, 1)
+            fresh = services.deck_queue(decks["write"], started, moment)[1]
+            self.assertEqual([decks["write"].cards[0].id], [card.id for card in fresh])
+
+        asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    unittest.main()

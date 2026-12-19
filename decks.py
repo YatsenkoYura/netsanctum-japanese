@@ -1,0 +1,209 @@
+"""Cards for spaced repetition, built from kana tables and the word and kanji lists."""
+
+from dataclasses import dataclass
+from functools import lru_cache
+
+from app.modules.japanese import kana
+from app.modules.japanese.content import CONTENT_DIR
+
+
+@dataclass(frozen=True, slots=True)
+class Card:
+    id: str
+    front: str
+    picture: str = ""
+    reading: str = ""
+    meaning: str = ""
+    # Accepted typed answers; empty means the learner judges themselves.
+    answers: tuple[str, ...] = ()
+    topic: str = ""
+    speak: str = ""
+    # The card that has to be learned before this one is offered.
+    after: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Deck:
+    id: str
+    title: str
+    description: str
+    cards: tuple[Card, ...]
+    daily_new: int
+
+
+@dataclass(frozen=True, slots=True)
+class Word:
+    written: str
+    kana: str
+    meaning: str
+    picture: str
+    topic: str
+    key: str
+    # Other answers that mean the same.
+    also: tuple[str, ...] = ()
+
+
+def _lines(name: str):
+    for line in (CONTENT_DIR / "n5" / name).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line:
+            yield line
+
+
+@lru_cache(maxsize=1)
+def load_words() -> tuple[Word, ...]:
+    words, topic, seen = [], "", {}
+    for line in _lines("words.txt"):
+        if line.startswith("## "):
+            topic = line[3:]
+        elif not line.startswith("#"):
+            written, reading, meaning, picture, *also = line.split("|")
+            also = tuple(also[0].split(",")) if also else ()
+            key = f"{written}:{reading}"
+            seen[key] = seen.get(key, 0) + 1
+            if seen[key] > 1:
+                key = f"{key}:{seen[key]}"
+            picture = "" if picture == "-" else picture
+            words.append(Word(written, reading, meaning, picture, topic, key, also))
+    return tuple(words)
+
+
+# Verbs that look like the second group and conjugate as the first.
+_FIRST_GROUP_RU = {"帰る", "入る", "走る", "知る", "切る"}
+_I_OF_U = dict(zip("うくぐすつぬぶむる", "いきぎしちにびみり", strict=True))
+# A second-group verb has a kana of the "i" or "e" row before る.
+_BEFORE_RU = "いきぎしじちにひびぴみりえけげせぜてでねへべぺめれ"
+
+
+def _polite(word: Word) -> str:
+    """The ます form of a dictionary-form verb, which the lessons teach first."""
+    verb = word.kana
+    if verb.endswith("する"):
+        return verb[:-2] + "します"
+    if verb == "くる":
+        return "きます"
+    needs = word.meaning == "быть нужным"
+    if verb.endswith("る") and verb[-2] in _BEFORE_RU and word.written not in _FIRST_GROUP_RU and not needs:
+        return verb[:-1] + "ます"
+    return verb[:-1] + _I_OF_U[verb[-1]] + "ます"
+
+
+def _accepted(word: Word) -> tuple[str, ...]:
+    answers = (word.kana, word.written, *word.also)
+    if word.topic == "Глаголы":
+        return (*answers, _polite(word))
+    if word.topic == "Прилагательные на な и цвета":
+        return (*answers, word.kana + "な")
+    return answers
+
+
+# Readings the word list does not spell out: counters, numbers, verb stems, names in the lessons.
+_MORE_SPELLINGS = {
+    "一": "いち いっ", "三": "さん", "四": "よん よ し", "六": "ろく ろっ", "七": "なな しち",
+    "八": "はち はっ", "九": "きゅう く", "十": "じゅう じゅっ じっ とお", "百": "ひゃく びゃく ぴゃく",
+    "千": "せん ぜん", "何": "なに なん", "時": "じ とき", "分": "ふん ぷん ぶん わ", "本": "ほん ぼん ぽん",
+    "冊": "さつ", "枚": "まい", "匹": "ひき びき ぴき", "台": "だい", "円": "えん", "日": "にち ひ び",
+    "人": "ひと じん にん り", "来": "き く こ", "行": "い おこな", "員": "いん", "語": "ご",
+    "日本": "にほん", "東京": "とうきょう", "京都": "きょうと", "田中": "たなか",
+    "専門": "せんもん", "歴史": "れきし",
+}  # fmt: skip
+
+
+@lru_cache(maxsize=1)
+def load_spellings() -> dict[str, tuple[str, ...]]:
+    """Kanji as typed by a Japanese keyboard, with the kana each may stand for."""
+    found: dict[str, set[str]] = {}
+    for word in load_words():
+        written, reading = word.written, word.kana
+        # Cut the shared kana ending, so that every inflected form is covered: 食べる gives 食 → た.
+        while written and reading and written[-1] == reading[-1]:
+            written, reading = written[:-1], reading[:-1]
+        if written and reading:
+            found.setdefault(written, set()).add(reading)
+    for written, readings in _MORE_SPELLINGS.items():
+        found.setdefault(written, set()).update(readings.split())
+    return {written: tuple(sorted(readings)) for written, readings in found.items()}
+
+
+def _kana_deck(deck_id: str, title: str, convert) -> Deck:
+    cards = []
+    for sound, (latin, cyrillic) in kana.SOUNDS.items():
+        symbol = convert(sound)
+        cards.append(
+            Card(
+                id=f"{deck_id}:{symbol}",
+                front=symbol,
+                reading=f"{cyrillic} · {latin}",
+                answers=(sound,),
+                speak=symbol,
+            )
+        )
+    return Deck(deck_id, title, "Видите знак — напишите, как он читается.", tuple(cards), daily_new=10)
+
+
+def _word_decks() -> tuple[Deck, Deck]:
+    read, write = [], []
+    for word in load_words():
+        read_id = f"read:{word.key}"
+        read.append(
+            Card(
+                id=read_id,
+                front=word.written,
+                picture=word.picture,
+                reading=word.kana,
+                meaning=word.meaning,
+                topic=word.topic,
+                speak=word.kana,
+            )
+        )
+        write.append(
+            Card(
+                id=f"write:{word.key}",
+                front="",
+                picture=word.picture,
+                reading=word.kana if word.written == word.kana else f"{word.written} · {word.kana}",
+                meaning=word.meaning,
+                answers=_accepted(word),
+                topic=word.topic,
+                speak=word.kana,
+                after=read_id,
+            )
+        )
+    return (
+        Deck("words", "Слова: понимать", "Японское слово → значение.", tuple(read), daily_new=12),
+        Deck(
+            "write",
+            "Слова: вспоминать",
+            "Картинка или значение → напишите слово (глагол — в любой из двух форм). Открывается по мере изучения первой колоды.",
+            tuple(write),
+            daily_new=12,
+        ),
+    )
+
+
+def _kanji_deck() -> Deck:
+    cards = []
+    for line in _lines("kanji.txt"):
+        if line.startswith("#"):
+            continue
+        character, meaning, onyomi, kunyomi = line.split("|")
+        cards.append(
+            Card(
+                id=f"kanji:{character}",
+                front=character,
+                reading=f"он: {onyomi or '—'} · кун: {kunyomi or '—'}",
+                meaning=meaning,
+            )
+        )
+    return Deck("kanji", "Кандзи", "Знак → значение и чтения.", tuple(cards), daily_new=5)
+
+
+@lru_cache(maxsize=1)
+def load_decks() -> dict[str, Deck]:
+    decks = (
+        _kana_deck("hiragana", "Хирагана", lambda text: text),
+        _kana_deck("katakana", "Катакана", kana.to_katakana),
+        *_word_decks(),
+        _kanji_deck(),
+    )
+    return {deck.id: deck for deck in decks}
