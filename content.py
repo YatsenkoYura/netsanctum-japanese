@@ -53,6 +53,8 @@ class Exercise(_Strict):
     # choice: pick an option; order: assemble the tiles; input: type it; listen: type what is heard.
     type: Literal["choice", "order", "input", "listen"]
     question: str
+    # A Japanese prompt shown under the question, so that the task itself is in Japanese.
+    ja: str = ""
     options: tuple[str, ...] = ()
     answers: tuple[str, ...] = Field(min_length=1)
     # Asks about a listening passage, so it needs the voice as well.

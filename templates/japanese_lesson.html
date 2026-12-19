@@ -113,6 +113,7 @@
     {% for exercise in lesson.exercises %}
     <li class="border border-zinc-800 bg-zinc-950 p-3" data-index="{{ loop.index0 }}" data-type="{{ exercise.type }}" {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
       <p class="text-sm text-zinc-200">{{ loop.index }}. {{ exercise.question }}</p>
+      {% if exercise.ja %}<p class="jp mt-2 whitespace-pre-line text-white" lang="ja">{{ exercise.ja }}</p>{% endif %}
       {% if exercise.type == "choice" %}
       <div class="mt-2 flex flex-wrap gap-2">
         {% for option in exercise.options %}<button type="button" data-answer="{{ option }}" class="border border-zinc-700 jp-small px-3 py-1 text-zinc-200 hover:border-teal-400">{{ option }}</button>{% endfor %}
