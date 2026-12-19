@@ -29,6 +29,8 @@ class Deck:
     description: str
     cards: tuple[Card, ...]
     daily_new: int
+    # Set on the decks of one lesson, which the lesson page offers instead of the dashboard.
+    lesson: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +127,20 @@ def load_spellings() -> dict[str, tuple[str, ...]]:
     return {written: tuple(sorted(readings)) for written, readings in found.items()}
 
 
+@lru_cache(maxsize=1)
+def lesson_words() -> dict[str, tuple[Word, ...]]:
+    """The words each lesson introduces, in the order of ``plan.txt``."""
+    by_written: dict[str, list[Word]] = {}
+    for word in load_words():
+        by_written.setdefault(word.written, []).append(word)
+    plan = {}
+    for line in _lines("plan.txt"):
+        if not line.startswith("#"):
+            lesson_id, written = line.split(": ", 1)
+            plan[lesson_id] = tuple(word for item in written.split() for word in by_written[item])
+    return plan
+
+
 def _kana_deck(deck_id: str, title: str, convert) -> Deck:
     cards = []
     for sound, (latin, cyrillic) in kana.SOUNDS.items():
@@ -143,7 +159,8 @@ def _kana_deck(deck_id: str, title: str, convert) -> Deck:
 
 def _word_decks() -> tuple[Deck, Deck]:
     read, write = [], []
-    for word in load_words():
+    # New words come in the order the lessons introduce them.
+    for word in (word for words in lesson_words().values() for word in words):
         read_id = f"read:{word.key}"
         read.append(
             Card(
@@ -181,6 +198,18 @@ def _word_decks() -> tuple[Deck, Deck]:
     )
 
 
+def _lesson_decks(read: Deck, write: Deck):
+    """The same cards again, one pair of decks per lesson and with no daily limit."""
+    for lesson_id, words in lesson_words().items():
+        keys = {word.key for word in words}
+        for deck, prefix, title in (
+            (read, "lesson", "Слова урока: понимать"),
+            (write, "lesson-write", "Слова урока: вспоминать"),
+        ):
+            cards = tuple(card for card in deck.cards if card.id.split(":", 1)[1] in keys)
+            yield Deck(f"{prefix}-{lesson_id}", title, "", cards, len(cards), lesson_id)
+
+
 def _kanji_deck() -> Deck:
     cards = []
     for line in _lines("kanji.txt"):
@@ -206,4 +235,4 @@ def load_decks() -> dict[str, Deck]:
         *_word_decks(),
         _kanji_deck(),
     )
-    return {deck.id: deck for deck in decks}
+    return {deck.id: deck for deck in (*decks, *_lesson_decks(*decks[2:4]))}

@@ -1,7 +1,7 @@
 # Japanese for NetSanctum
 
 Teaches Japanese in Russian, aiming at JLPT N5: spaced repetition for kana, words and kanji,
-lessons with grammar and checked exercises, reading and listening practice, and cheat sheets
+lessons with their own word cards (every listed word belongs to one lesson), grammar, texts and checked exercises, reading and listening practice, and cheat sheets
 with links. Speech uses the device's Japanese voice.
 
 A module for [NetSanctum](https://github.com/YatsenkoYura/NetSanctum). Paste this address into

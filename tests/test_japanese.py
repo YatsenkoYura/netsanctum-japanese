@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import Base
 from app.modules.japanese import services, srs
 from app.modules.japanese.content import find_lesson, load_courses
-from app.modules.japanese.decks import load_decks, load_spellings
+from app.modules.japanese.decks import lesson_words, load_decks, load_spellings, load_words
 from app.modules.japanese.kana import matches, transcribe
 from app.modules.japanese.models import JapaneseCard, JapaneseLessonProgress
 
@@ -25,7 +25,7 @@ _ENDINGS = (
 
 
 # The same holds for these after a known name or number.
-_SUFFIXES = ("さん", "えん")
+_SUFFIXES = ("さん", "えん", "じ")
 
 
 def _words(text: str) -> set[str]:
@@ -123,15 +123,20 @@ class ContentTests(unittest.TestCase):
         for course in load_courses():
             taught: set[str] = set()
             for lesson in course.lessons:
-                for passage in lesson.passages:
-                    for line in passage.lines:
-                        self.assertEqual(set(), _words(line.ja) - taught, f"{lesson.id}: {line.ja}")
-                phrases = [*lesson.dialogue, *lesson.vocabulary, *(e for g in lesson.grammar for e in g.examples)]
+                for word in lesson_words().get(lesson.id, ()):
+                    card = f"write:{word.key}"
+                    answers = next(c.answers for c in load_decks()["write"].cards if c.id == card)
+                    taught.update(*map(_words, answers))
+                examples = (e for g in lesson.grammar for e in g.examples)
+                phrases = [*lesson.dialogue, *lesson.vocabulary, *examples]
                 texts = [phrase.ja for phrase in phrases]
                 texts += [paragraph for block in lesson.theory for paragraph in block.paragraphs]
                 texts += [point.explanation for point in lesson.grammar]
                 texts += [text for e in lesson.exercises for text in (e.question, *e.options, *e.answers)]
                 taught.update(*map(_words, texts))
+                for passage in lesson.passages:
+                    for line in passage.lines:
+                        self.assertEqual(set(), _words(line.ja) - taught, f"{lesson.id}: {line.ja}")
 
     def test_a_lesson_is_found_by_id(self):
         course, index = find_lesson("n5-watashi-wa-desu")
@@ -142,10 +147,17 @@ class ContentTests(unittest.TestCase):
 
 class DeckTests(unittest.TestCase):
     def test_card_ids_are_unique_and_fit_the_column(self):
-        ids = [card.id for deck in load_decks().values() for card in deck.cards]
+        ids = [card.id for deck in load_decks().values() if not deck.lesson for card in deck.cards]
 
         self.assertEqual(len(ids), len(set(ids)))
         self.assertLessEqual(max(map(len, ids)), 64)
+
+    def test_every_word_belongs_to_exactly_one_lesson(self):
+        planned = [word.key for words in lesson_words().values() for word in words]
+        lesson_ids = {lesson.id for course in load_courses() for lesson in course.lessons}
+
+        self.assertCountEqual([word.key for word in load_words()], planned)
+        self.assertLessEqual(set(lesson_words()), lesson_ids)
 
     def test_word_readings_are_written_in_kana(self):
         for card in load_decks()["words"].cards:

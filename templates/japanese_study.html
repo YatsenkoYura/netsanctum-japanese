@@ -4,7 +4,7 @@
 {% block content %}
 <div class="mx-auto max-w-md py-4 text-center" id="study" data-deck="{{ deck.id }}">
   <div class="flex items-baseline justify-between gap-3 font-mono text-xs uppercase">
-    <a href="/japanese" class="text-zinc-500 hover:text-teal-400">‹ Японский</a>
+    <a href="/japanese{% if deck.lesson %}/lessons/{{ deck.lesson }}{% endif %}" class="text-zinc-500 hover:text-teal-400">‹ {% if deck.lesson %}К уроку{% else %}Японский{% endif %}</a>
     <span class="text-zinc-500" id="study-count"></span>
   </div>
   <h1 class="mt-2 text-sm font-bold text-zinc-300">{{ deck.title }}</h1>

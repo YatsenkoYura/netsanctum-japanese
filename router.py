@@ -9,8 +9,15 @@ from app.core.security import get_current_user
 from app.core.templates import templates
 from app.modules.japanese import services
 from app.modules.japanese.content import Course, find_lesson, load_courses
-from app.modules.japanese.decks import Card, Deck, load_decks, load_spellings, load_words
-from app.modules.japanese.kana import matches
+from app.modules.japanese.decks import (
+    Card,
+    Deck,
+    lesson_words,
+    load_decks,
+    load_spellings,
+    load_words,
+)
+from app.modules.japanese.kana import matches, transcribe
 from app.modules.japanese.schemas import CardAnswer, CardResult, CardView, ExerciseAnswer, NextCard, Verdict
 
 router = APIRouter()
@@ -70,15 +77,19 @@ async def japanese_dashboard(
     completed = await services.completed_lesson_ids(db, user.id)
     started = await services.started_cards(db, user.id)
     now = datetime.now(UTC)
+    words = {
+        lesson_id: (sum(1 for word in found if f"read:{word.key}" in started), len(found))
+        for lesson_id, found in lesson_words().items()
+    }
     decks = []
-    for deck in load_decks().values():
+    for deck in (deck for deck in load_decks().values() if not deck.lesson):
         due, fresh, early = services.deck_queue(deck, started, now)
         learned = sum(1 for card in deck.cards if card.id in started)
         decks.append({"deck": deck, "due": len(due) + len(early), "new": len(fresh), "started": learned})
     return templates.TemplateResponse(
         request,
         "japanese_dashboard.html",
-        _context(request, user, courses=load_courses(), completed=completed, decks=decks),
+        _context(request, user, courses=load_courses(), completed=completed, decks=decks, words=words),
     )
 
 
@@ -145,6 +156,15 @@ async def japanese_lesson(
 ):
     course, index = _require_lesson(lesson_id)
     completed = await services.completed_lesson_ids(db, user.id)
+    started = await services.started_cards(db, user.id)
+    words = [
+        {
+            "word": word,
+            "transcription": transcribe(word.kana),
+            "started": f"read:{word.key}" in started,
+        }
+        for word in lesson_words().get(lesson_id, ())
+    ]
     return templates.TemplateResponse(
         request,
         "japanese_lesson.html",
@@ -153,6 +173,7 @@ async def japanese_lesson(
             user,
             course=course,
             lesson=course.lessons[index],
+            words=words,
             done=lesson_id in completed,
             previous_lesson=course.lessons[index - 1] if index else None,
             next_lesson=course.lessons[index + 1] if index + 1 < len(course.lessons) else None,
