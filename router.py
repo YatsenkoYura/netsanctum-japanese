@@ -18,6 +18,7 @@ from app.modules.japanese.decks import (
     load_words,
 )
 from app.modules.japanese.kana import matches, to_hiragana
+from app.modules.japanese.kanji_tasks import has_kanji, lesson_exercises
 from app.modules.japanese.schemas import CardAnswer, CardResult, CardView, ExerciseAnswer, NextCard, Verdict
 from app.modules.japanese.spelling import plain, segments, task_view
 
@@ -172,6 +173,7 @@ async def japanese_lesson(
     lesson = course.lessons[index]
     # The first two lessons teach the kana themselves.
     spell = plain if index < 2 else segments
+    exercises = lesson_exercises(course, index)
     return templates.TemplateResponse(
         request,
         "japanese_lesson.html",
@@ -182,7 +184,12 @@ async def japanese_lesson(
             lesson=lesson,
             words=words,
             spell=spell,
-            shown=[task_view(e.type, e.question, e.ja, e.model, e.options, spell) for e in lesson.exercises],
+            exercises=exercises,
+            # A kanji task is shown as it is: a reading on it would be the answer.
+            shown=[
+                task_view(e.type, e.question, e.ja, e.model, e.options, plain if e.kanji else spell)
+                for e in exercises
+            ],
             done=lesson_id in completed,
             previous_lesson=course.lessons[index - 1] if index else None,
             next_lesson=course.lessons[index + 1] if index + 1 < len(course.lessons) else None,
@@ -193,12 +200,15 @@ async def japanese_lesson(
 @router.post("/api/japanese/lessons/{lesson_id}/check", response_model=Verdict)
 async def japanese_check_exercise(lesson_id: str, answer: ExerciseAnswer, user=Depends(get_current_user)):
     course, index = _require_lesson(lesson_id)
-    exercises = course.lessons[index].exercises
+    exercises = lesson_exercises(course, index)
     if answer.index >= len(exercises):
         raise HTTPException(status_code=404, detail="Exercise not found")
     exercise = exercises[answer.index]
     if exercise.type == "choice":
         correct = answer.answer == exercise.answers[0]
+    elif exercise.kanji == "reading" and has_kanji(answer.answer):
+        # Copying the word back is not reading it.
+        correct = False
     else:
         correct = matches(answer.answer, exercise.answers, load_spellings())
     return Verdict(correct=correct, expected=exercise.answers[0])

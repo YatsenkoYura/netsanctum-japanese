@@ -62,6 +62,8 @@ class Exercise(_Strict):
     # The worked example of a drill; tasks of one source share it.
     model: str = ""
     options: tuple[str, ...] = ()
+    # Set on the generated exercises that test the kanji of the lesson's words.
+    kanji: Literal["", "reading", "writing"] = ""
     answers: tuple[str, ...] = Field(min_length=1)
     # Asks about a listening passage, so it needs the voice as well.
     audio: bool = False

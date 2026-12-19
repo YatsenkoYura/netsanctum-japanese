@@ -11,6 +11,7 @@ from app.modules.japanese import services, srs
 from app.modules.japanese.content import find_lesson, load_courses
 from app.modules.japanese.decks import lesson_words, load_decks, load_spellings, load_words
 from app.modules.japanese.kana import matches
+from app.modules.japanese.kanji_tasks import has_kanji, lesson_exercises
 from app.modules.japanese.models import JapaneseCard, JapaneseLessonProgress
 from app.modules.japanese.spelling import segments, task_view
 
@@ -118,6 +119,22 @@ class SpellingTests(unittest.TestCase):
                     view = task_view(e.type, e.question, e.ja, e.model, e.options)
                     shown = ["".join(text for text, _ in pieces) for _, pieces in view["options"]]
                     self.assertEqual(len(set(e.options)), len(set(shown)), f"{lesson.id}: {shown}")
+
+
+class KanjiTaskTests(unittest.TestCase):
+    def test_every_kanji_word_is_read_and_recognised(self):
+        course = load_courses()[0]
+        for index in range(2, len(course.lessons)):
+            lesson = course.lessons[index]
+            tasks = lesson_exercises(course, index)[len(lesson.exercises) :]
+            words = [w for w in lesson_words().get(lesson.id, ()) if has_kanji(w.written)]
+
+            self.assertEqual(2 * len(words), len(tasks), lesson.id)
+            for task in tasks:
+                if task.kanji == "writing":
+                    self.assertEqual(4, len(set(task.options)), task.question)
+                else:
+                    self.assertFalse(any(map(has_kanji, task.answers)), task.ja)
 
 
 class ContentTests(unittest.TestCase):
