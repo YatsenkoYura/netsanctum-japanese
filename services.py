@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.japanese import srs
 from app.modules.japanese.decks import Card, Deck
-from app.modules.japanese.models import JapaneseCard, JapaneseLessonProgress
+from app.modules.japanese.models import JapaneseCard, JapaneseExerciseResult, JapaneseLessonProgress
 
 # The daily allowance of new cards is counted over the last day, whatever the time zone.
 NEW_WINDOW = timedelta(hours=20)
@@ -92,3 +92,41 @@ async def answer_card(
     due_at = _aware(row.due_at)
     await db.commit()
     return due_at
+
+
+async def exercise_results(
+    db: AsyncSession, user_id: int, lesson_id: str
+) -> dict[str, JapaneseExerciseResult]:
+    rows = await db.scalars(
+        select(JapaneseExerciseResult).where(
+            JapaneseExerciseResult.user_id == user_id, JapaneseExerciseResult.lesson_id == lesson_id
+        )
+    )
+    return {row.exercise_key: row for row in rows}
+
+
+async def save_exercise_result(
+    db: AsyncSession, user_id: int, lesson_id: str, key: str, correct: bool, answer: str, now: datetime
+) -> None:
+    """Keep the last answer: a second try replaces the first."""
+    row = await db.scalar(
+        select(JapaneseExerciseResult).where(
+            JapaneseExerciseResult.user_id == user_id,
+            JapaneseExerciseResult.lesson_id == lesson_id,
+            JapaneseExerciseResult.exercise_key == key,
+        )
+    )
+    if row is None:
+        db.add(
+            JapaneseExerciseResult(
+                user_id=user_id,
+                lesson_id=lesson_id,
+                exercise_key=key,
+                correct=correct,
+                answer=answer,
+                answered_at=now,
+            )
+        )
+    else:
+        row.correct, row.answer, row.answered_at = correct, answer, now
+    await db.commit()

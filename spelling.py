@@ -85,7 +85,7 @@ def _forms(word: Word):
 def _table() -> dict[str, str]:
     found: dict[str, set[str]] = {}
     for word in load_words():
-        if word.kana in _KANA_ONLY or word.written in _RARER:
+        if word.kana in _KANA_ONLY or word.written in _RARER or word.shown == word.kana:
             continue
         for kana, written in _forms(word):
             found.setdefault(kana, set()).add(written)
@@ -162,11 +162,15 @@ def plain(text: str) -> list[tuple[str, str]]:
 _ASKS_READING = re.compile(r"Как читается|Как сказать|каной|штук|\d")
 
 
+def asks_reading(question: str) -> bool:
+    return bool(_ASKS_READING.search(question))
+
+
 def task_view(
     kind: str, question: str, ja: str, model: str, options: tuple[str, ...], spell=segments
 ) -> dict:
     """Everything an exercise shows, in ordinary writing where that does not give the answer away."""
-    if _ASKS_READING.search(question):
+    if asks_reading(question):
         question_spell = option_spell = plain
     else:
         question_spell = option_spell = spell

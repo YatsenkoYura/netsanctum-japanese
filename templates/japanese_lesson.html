@@ -26,7 +26,8 @@
 
 {% macro task(exercise, index) %}
 {% set view = shown[index] %}
-    <li class="border border-zinc-800 bg-zinc-950 p-3" data-index="{{ index }}" data-type="{{ exercise.type }}" {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
+{% set saved = results[index] %}
+    <li class="border border-zinc-800 bg-zinc-950 p-3{% if saved %} jpk-open{% endif %}" data-index="{{ index }}" data-type="{{ exercise.type }}"{% if saved %} data-correct="{{ 1 if saved.correct else 0 }}"{% endif %} {% if exercise.type == "listen" or exercise.audio %}data-needs-voice{% endif %}>
       <p class="text-sm text-zinc-200">{{ index + 1 }}. {{ written(view.question) }}</p>
       {% if exercise.ja %}<p class="jp mt-2 whitespace-pre-line text-white" lang="ja">{{ written(view.ja) }}</p>{% endif %}
       {% if exercise.type == "choice" %}
@@ -45,11 +46,11 @@
       {% else %}
       {% if exercise.type == "listen" %}<button type="button" data-say="{{ exercise.answers[0] }}" class="hidden mt-2 border border-zinc-700 px-3 py-1 text-sm text-zinc-300">🔊 Слушать</button>{% endif %}
       <form class="mt-2 flex gap-2" autocomplete="off">
-        <input class="min-w-0 flex-1 border border-zinc-700 bg-black jp-small px-3 py-1 text-white" autocapitalize="off" spellcheck="false" aria-label="Ответ">
+        <input class="min-w-0 flex-1 border border-zinc-700 bg-black jp-small px-3 py-1 text-white" autocapitalize="off" spellcheck="false" aria-label="Ответ"{% if saved %} value="{{ saved.answer }}"{% endif %}>
         <button type="submit" class="border border-zinc-700 px-3 font-mono text-xs uppercase text-teal-400">Проверить</button>
       </form>
       {% endif %}
-      <p class="mt-2 text-sm" role="status" data-verdict></p>
+      <p class="mt-2 text-sm{% if saved %} {{ 'text-teal-400' if saved.correct else 'text-red-400' }}{% endif %}" role="status" data-verdict>{% if saved %}{{ '✓ Верно: ' if saved.correct else '✗ Правильный вариант: ' }}{{ expected[index] }}{% endif %}</p>
     </li>
 {% endmacro %}
 
@@ -60,6 +61,18 @@
   <p class="mt-1 text-sm text-zinc-500">{{ lesson.summary }}</p>
   {% include "japanese_font.html" %}
   <p class="mt-1 hidden text-xs text-zinc-600" data-no-voice>На этом устройстве нет японского голоса, поэтому звук и задания на слух отключены.</p>
+
+  {% set own = exercises|rejectattr("source")|rejectattr("kanji")|list %}
+  {% set drills = exercises|selectattr("source")|list %}
+  {% set signs = exercises|selectattr("kanji")|list %}
+  {% set tabs = [("lesson", "Урок", true), ("tasks", "Задания", own), ("book", "Учебник", drills), ("kanji", "Кандзи", signs)] %}
+  <nav class="sticky top-0 z-10 mt-4 flex flex-wrap gap-1 border-b border-zinc-800 bg-black py-2 font-mono text-xs uppercase" id="lesson-tabs">
+    {% for id, title, present in tabs if present %}
+    <button type="button" data-tab-button="{{ id }}" class="border border-zinc-800 px-3 py-1 text-zinc-400">{{ title }}<span class="ml-1 text-zinc-600" data-tab-count></span></button>
+    {% endfor %}
+  </nav>
+
+  <section data-tab="lesson">
 
   {% for block in lesson.theory %}
   {{ heading(block.heading) }}
@@ -80,7 +93,7 @@
       {% for item in words %}
       <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2">
         <span class="w-6">{{ item.word.picture }}</span>
-        {{ ja(item.word.written, item.word.hiragana, "jp text-white") }}
+        {{ ja(item.word.shown, item.word.hiragana, "jp text-white") }}
         <span class="text-sm text-zinc-300">{{ item.word.meaning }}</span>
         <button type="button" data-say="{{ item.word.kana }}" class="hidden ml-auto text-sm" aria-label="Слушать">🔊</button>
       </li>
@@ -140,17 +153,24 @@
   {% endfor %}
 
   {% if exercises %}
-  {{ heading("Упражнения") }}
-  <p class="mt-2 text-xs text-zinc-500">Писать можно каной, латиницей (watashi wa…) или как набирает японская клавиатура, с кандзи.</p>
+  <p class="mt-8 text-sm text-zinc-400">Дальше — задания: вкладки наверху.</p>
+  {% endif %}
+  </section>
+
+  {% if exercises %}
   <div id="exercises" data-lesson="{{ lesson.id }}">
+    {% if own %}
+    <section data-tab="tasks" class="hidden">
+    <p class="mt-4 text-xs text-zinc-500">Писать можно каной, латиницей (watashi wa…) или как набирает японская клавиатура, с кандзи. Ответы сохраняются.{% if not words %} Здесь собраны задания прошлых уроков блока.{% endif %}</p>
     <ol class="mt-3 space-y-2">
-      {% for exercise in exercises if not exercise.source and not exercise.kanji %}{{ task(exercise, loop.index0) }}{% endfor %}
+      {% for exercise in own %}{{ task(exercise, exercises.index(exercise)) }}{% endfor %}
     </ol>
-    {# Textbook drills come last in the file, so their numbers follow on. #}
-    {% set drills = lesson.exercises|selectattr("source")|list %}
+    <p class="mt-3 text-sm text-zinc-400" data-score></p>
+    </section>
+    {% endif %}
     {% if drills %}
-    <h3 class="mt-6 text-sm font-bold text-zinc-200">Тренировки из учебника: {{ drills|length }}</h3>
-    <p class="mt-1 text-xs text-zinc-500">Посмотрите образец и отвечайте так же. Открывайте по одной.</p>
+    <section data-tab="book" class="hidden">
+    <p class="mt-4 text-xs text-zinc-500">Посмотрите образец и отвечайте так же. Открывайте по одной.</p>
     {% for source, group in drills|groupby("source") %}
     <details class="mt-3 border border-zinc-800 bg-zinc-950">
       <summary class="cursor-pointer px-3 py-2 text-xs text-zinc-500">{{ source }} · {{ group|length }}</summary>
@@ -160,30 +180,30 @@
       </ol>
     </details>
     {% endfor %}
+    <p class="mt-3 text-sm text-zinc-400" data-score></p>
+    <p class="mt-2 text-xs text-zinc-600">Задания с пометкой «Konomi» взяты из учебника Emiko Konomi,
+      <a href="https://open.umn.edu/opentextbooks/textbooks/beginning-japanese-for-professionals-book-1" target="_blank" rel="noopener noreferrer" class="text-teal-400">Beginning Japanese for Professionals: Book 1</a>
+      (Portland State University), лицензия
+      <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer" class="text-teal-400">CC BY-NC 4.0</a>.
+      Изменены: записаны каной, часть слов и форм заменена, добавлена проверка ответа.</p>
+    </section>
     {% endif %}
-    {% set signs = exercises|selectattr("kanji")|list %}
     {% if signs %}
-    <h3 class="mt-6 text-sm font-bold text-zinc-200">Кандзи слов урока</h3>
-    <p class="mt-1 text-xs text-zinc-500">Здесь чтение не подсказывается. Если не помните слово, сначала пройдите карточки.</p>
+    <section data-tab="kanji" class="hidden">
+    <p class="mt-4 text-xs text-zinc-500">Только слова из кандзи уровня N5. Чтение не подсказывается, значение видно после ответа.{% if not words %} Слова всего блока.{% else %} Если не помните слово, сначала пройдите карточки.{% endif %}</p>
     {% for kind, title in [("reading", "Прочитать"), ("writing", "Узнать написание")] %}
     {% set group = signs|selectattr("kanji", "equalto", kind)|list %}
-    <details class="mt-3 border border-zinc-800 bg-zinc-950">
+    {% if group %}<details class="mt-3 border border-zinc-800 bg-zinc-950">
       <summary class="cursor-pointer px-3 py-2 text-sm text-zinc-300">{{ title }} · {{ group|length }}</summary>
       <ol class="space-y-2 border-t border-zinc-800 p-2">
         {% for exercise in group %}{{ task(exercise, exercises.index(exercise)) }}{% endfor %}
       </ol>
-    </details>
+    </details>{% endif %}
     {% endfor %}
+    <p class="mt-3 text-sm text-zinc-400" data-score></p>
+    </section>
     {% endif %}
   </div>
-  <p class="mt-3 text-sm text-zinc-400" id="score"></p>
-  {% if lesson.exercises|selectattr("source")|list %}
-  <p class="mt-2 text-xs text-zinc-600">Задания с пометкой «Konomi» взяты из учебника Emiko Konomi,
-    <a href="https://open.umn.edu/opentextbooks/textbooks/beginning-japanese-for-professionals-book-1" target="_blank" rel="noopener noreferrer" class="text-teal-400">Beginning Japanese for Professionals: Book 1</a>
-    (Portland State University), лицензия
-    <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer" class="text-teal-400">CC BY-NC 4.0</a>.
-    Изменены: записаны каной, часть слов и форм заменена, добавлена проверка ответа.</p>
-  {% endif %}
   {% endif %}
 
   <form method="post" action="/japanese/lessons/{{ lesson.id }}/progress" class="mt-8">
@@ -202,10 +222,44 @@
 {% include "japanese_speech.html" %}
 <script {% if csp_nonce() %}nonce="{{ csp_nonce() }}"{% endif %}>
 (function () {
+  // One part of the lesson at a time; the address remembers which.
+  const buttons = [...document.querySelectorAll('[data-tab-button]')];
+  function open(name) {
+    if (!buttons.some(button => button.dataset.tabButton === name)) name = 'lesson';
+    document.querySelectorAll('[data-tab]').forEach(section => section.classList.toggle('hidden', section.dataset.tab !== name));
+    buttons.forEach(button => {
+      const on = button.dataset.tabButton === name;
+      button.classList.toggle('border-teal-400', on);
+      button.classList.toggle('text-teal-400', on);
+    });
+  }
+  buttons.forEach(button => button.addEventListener('click', () => {
+    history.replaceState(null, '', `#${button.dataset.tabButton}`);
+    open(button.dataset.tabButton);
+    document.getElementById('lesson-tabs').scrollIntoView({ block: 'start' });
+  }));
+  open(location.hash.slice(1));
+})();
+(function () {
   const list = document.getElementById('exercises');
   if (!list) return;
   const url = `/api/japanese/lessons/${list.dataset.lesson}/check`;
-  const right = new Set();
+  // Each tab counts its own tasks; tasks hidden for want of a voice do not count.
+  function scores() {
+    document.querySelectorAll('[data-tab]').forEach(section => {
+      const tasks = [...section.querySelectorAll('li[data-index]:not(.hidden)')];
+      if (!tasks.length) return;
+      const answered = tasks.filter(task => task.dataset.correct !== undefined).length;
+      const right = tasks.filter(task => task.dataset.correct === '1').length;
+      const score = section.querySelector('[data-score]');
+      if (score) score.textContent = answered ? `Верно ${right} из ${answered} решённых · всего ${tasks.length}` : `Заданий: ${tasks.length}`;
+      const count = document.querySelector(`[data-tab-button="${section.dataset.tab}"] [data-tab-count]`);
+      if (count) count.textContent = `${right}/${tasks.length}`;
+    });
+  }
+  // Voices load late: hidden listening tasks settle after the speech script has run.
+  setTimeout(scores, 1500);
+  scores();
 
   async function check(item, answer) {
     const verdict = item.querySelector('[data-verdict]');
@@ -220,9 +274,10 @@
       verdict.textContent = result.correct ? `✓ Верно: ${result.expected}` : `✗ Правильный вариант: ${result.expected}`;
       // Answered: the readings on the buttons no longer give anything away.
       item.classList.add('jpk-open');
-      verdict.style.color = result.correct ? '#2dd4bf' : '#f87171';
-      if (result.correct) right.add(item.dataset.index); else right.delete(item.dataset.index);
-      document.getElementById('score').textContent = `Верно: ${right.size} из ${list.querySelectorAll('li[data-index]:not(.hidden)').length}`;
+      verdict.classList.remove('text-teal-400', 'text-red-400');
+      verdict.classList.add(result.correct ? 'text-teal-400' : 'text-red-400');
+      item.dataset.correct = result.correct ? '1' : '0';
+      scores();
     } catch (error) {
       verdict.textContent = 'Не получилось проверить. Обновите страницу.';
     }
@@ -245,6 +300,8 @@
       line.dataset.kana = '';
       item.querySelectorAll('[data-tile]').forEach(tile => { tile.disabled = false; tile.style.opacity = ''; });
       item.querySelector('[data-verdict]').textContent = '';
+      delete item.dataset.correct;
+      scores();
     } else if (target.dataset.check !== undefined && line.textContent) {
       check(item, line.dataset.kana);
     }

@@ -64,6 +64,8 @@ class Exercise(_Strict):
     options: tuple[str, ...] = ()
     # Set on the generated exercises that test the kanji of the lesson's words.
     kanji: Literal["", "reading", "writing"] = ""
+    # Shown with the verdict: the meaning of a word whose kanji were to be read.
+    note: str = ""
     answers: tuple[str, ...] = Field(min_length=1)
     # Asks about a listening passage, so it needs the voice as well.
     audio: bool = False

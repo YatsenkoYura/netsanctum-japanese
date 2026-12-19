@@ -15,7 +15,7 @@
       {% for word in words %}
       <li class="flex flex-wrap items-baseline gap-x-3 px-3 py-2">
         <span class="w-6">{{ word.picture }}</span>
-        {{ ja(word.written, word.hiragana, "jp text-white") }}
+        {{ ja(word.shown, word.hiragana, "jp text-white") }}
         <span class="text-sm text-zinc-300">{{ word.meaning }}</span>
         <button type="button" data-say="{{ word.kana }}" class="hidden ml-auto text-sm" aria-label="Слушать">🔊</button>
       </li>

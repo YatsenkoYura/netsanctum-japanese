@@ -2,7 +2,7 @@ from app.core.module_types import MigrationSpec, ModuleSpec
 
 MODULE = ModuleSpec(
     id="japanese",
-    version="0.1.0",
+    version="0.2.0",
     title_en="Japanese",
     title_ru="Японский",
     dashboard_url="/japanese",
@@ -13,7 +13,7 @@ MODULE = ModuleSpec(
     migrations=MigrationSpec(
         path="migrations",
         baseline_revision="japanese_0001",
-        tables=("japanese_lesson_progress", "japanese_card"),
+        tables=("japanese_lesson_progress", "japanese_card", "japanese_exercise_result"),
     ),
     templates="templates",
 )

@@ -72,9 +72,9 @@
 
   const grade = known => send({ known }).then(next).catch(fail);
 
-  // Word and kanji readings stay hidden until the word itself is tapped.
+  // A known word is read on request: its reading waits for a tap. A new word shows it at once.
   function reading() {
-    const tap = /^(read|kanji):/.test(card.id) && card.reading;
+    const tap = card.id.startsWith('read:') && !card.new && card.reading;
     el('front').classList.toggle('underline', Boolean(tap));
     el('front').classList.toggle('decoration-dotted', Boolean(tap));
     el('front').classList.toggle('cursor-pointer', Boolean(tap));

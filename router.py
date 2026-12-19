@@ -8,7 +8,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.core.templates import templates
 from app.modules.japanese import services
-from app.modules.japanese.content import Course, find_lesson, load_courses
+from app.modules.japanese.content import Course, Exercise, find_lesson, load_courses
 from app.modules.japanese.decks import (
     Card,
     Deck,
@@ -18,9 +18,9 @@ from app.modules.japanese.decks import (
     load_words,
 )
 from app.modules.japanese.kana import matches, to_hiragana
-from app.modules.japanese.kanji_tasks import has_kanji, lesson_exercises
+from app.modules.japanese.kanji_tasks import exercise_key, has_kanji, lesson_exercises
 from app.modules.japanese.schemas import CardAnswer, CardResult, CardView, ExerciseAnswer, NextCard, Verdict
-from app.modules.japanese.spelling import plain, segments, task_view
+from app.modules.japanese.spelling import asks_reading, plain, segments, task_view
 
 router = APIRouter()
 
@@ -45,6 +45,19 @@ def _require_deck(deck_id: str) -> Deck:
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
     return deck
+
+
+def _spell(course: Course, index: int, exercise: Exercise):
+    # The first two lessons teach the kana themselves; a kanji task shown with readings answers itself.
+    return plain if index < 2 or exercise.kanji else segments
+
+
+def _expected(course: Course, index: int, exercise: Exercise) -> str:
+    """The right answer as the task is written: with kanji where the task shows them."""
+    answer = exercise.answers[0]
+    if exercise.kanji != "reading" and not asks_reading(exercise.question):
+        answer = "".join(text for text, _ in _spell(course, index, exercise)(answer))
+    return f"{answer} — {exercise.note}" if exercise.note else answer
 
 
 def _card_view(card: Card, new: bool) -> CardView:
@@ -171,9 +184,9 @@ async def japanese_lesson(
         for word in lesson_words().get(lesson_id, ())
     ]
     lesson = course.lessons[index]
-    # The first two lessons teach the kana themselves.
     spell = plain if index < 2 else segments
     exercises = lesson_exercises(course, index)
+    saved = await services.exercise_results(db, user.id, lesson_id)
     return templates.TemplateResponse(
         request,
         "japanese_lesson.html",
@@ -185,11 +198,12 @@ async def japanese_lesson(
             words=words,
             spell=spell,
             exercises=exercises,
-            # A kanji task is shown as it is: a reading on it would be the answer.
             shown=[
-                task_view(e.type, e.question, e.ja, e.model, e.options, plain if e.kanji else spell)
+                task_view(e.type, e.question, e.ja, e.model, e.options, _spell(course, index, e))
                 for e in exercises
             ],
+            expected=[_expected(course, index, e) for e in exercises],
+            results=[saved.get(exercise_key(e)) for e in exercises],
             done=lesson_id in completed,
             previous_lesson=course.lessons[index - 1] if index else None,
             next_lesson=course.lessons[index + 1] if index + 1 < len(course.lessons) else None,
@@ -198,7 +212,12 @@ async def japanese_lesson(
 
 
 @router.post("/api/japanese/lessons/{lesson_id}/check", response_model=Verdict)
-async def japanese_check_exercise(lesson_id: str, answer: ExerciseAnswer, user=Depends(get_current_user)):
+async def japanese_check_exercise(
+    lesson_id: str,
+    answer: ExerciseAnswer,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     course, index = _require_lesson(lesson_id)
     exercises = lesson_exercises(course, index)
     if answer.index >= len(exercises):
@@ -211,7 +230,10 @@ async def japanese_check_exercise(lesson_id: str, answer: ExerciseAnswer, user=D
         correct = False
     else:
         correct = matches(answer.answer, exercise.answers, load_spellings())
-    return Verdict(correct=correct, expected=exercise.answers[0])
+    await services.save_exercise_result(
+        db, user.id, lesson_id, exercise_key(exercise), correct, answer.answer, datetime.now(UTC)
+    )
+    return Verdict(correct=correct, expected=_expected(course, index, exercise))
 
 
 @router.post("/japanese/lessons/{lesson_id}/progress", include_in_schema=False)

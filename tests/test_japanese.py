@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 from app.core.database import Base
 from app.modules.japanese import services, srs
 from app.modules.japanese.content import find_lesson, load_courses
-from app.modules.japanese.decks import lesson_words, load_decks, load_spellings, load_words
+from app.modules.japanese.decks import USUALLY_KANA, lesson_words, load_decks, load_spellings, load_words
 from app.modules.japanese.kana import matches
-from app.modules.japanese.kanji_tasks import has_kanji, lesson_exercises
-from app.modules.japanese.models import JapaneseCard, JapaneseLessonProgress
+from app.modules.japanese.kanji_tasks import exercise_key, has_kanji, lesson_exercises, tested
+from app.modules.japanese.models import JapaneseCard, JapaneseExerciseResult, JapaneseLessonProgress
 from app.modules.japanese.spelling import segments, task_view
 
 # Hiragana, katakana and the long vowel mark.
@@ -122,12 +122,14 @@ class SpellingTests(unittest.TestCase):
 
 
 class KanjiTaskTests(unittest.TestCase):
-    def test_every_kanji_word_is_read_and_recognised(self):
+    def test_every_n5_kanji_word_is_read_and_recognised(self):
         course = load_courses()[0]
         for index in range(2, len(course.lessons)):
             lesson = course.lessons[index]
+            words = [w for w in lesson_words().get(lesson.id, ()) if tested(w)]
+            if not lesson_words().get(lesson.id):
+                continue
             tasks = lesson_exercises(course, index)[len(lesson.exercises) :]
-            words = [w for w in lesson_words().get(lesson.id, ()) if has_kanji(w.written)]
 
             self.assertEqual(2 * len(words), len(tasks), lesson.id)
             for task in tasks:
@@ -135,6 +137,31 @@ class KanjiTaskTests(unittest.TestCase):
                     self.assertEqual(4, len(set(task.options)), task.question)
                 else:
                     self.assertFalse(any(map(has_kanji, task.answers)), task.ja)
+                    # The meaning would answer the task: it comes with the verdict.
+                    self.assertNotIn(task.note, task.question)
+
+    def test_words_written_in_kana_are_shown_so_and_not_tested(self):
+        words = [word for word in load_words() if word.written in USUALLY_KANA]
+
+        self.assertEqual(len(USUALLY_KANA), len({word.written for word in words}))
+        for word in words:
+            self.assertEqual(word.kana, word.shown)
+            self.assertFalse(tested(word))
+
+    def test_a_review_lesson_draws_on_its_block(self):
+        course = load_courses()[0]
+        index = next(i for i, lesson in enumerate(course.lessons) if lesson.id == "n5-practice-1")
+        tasks = lesson_exercises(course, index)[len(course.lessons[index].exercises) :]
+
+        self.assertTrue(any(task.kanji == "reading" for task in tasks))
+        self.assertTrue(any(not task.kanji and not task.source for task in tasks))
+        self.assertTrue(all(task.type != "listen" for task in tasks))
+
+    def test_exercise_keys_are_unique_within_a_lesson(self):
+        course = load_courses()[0]
+        for index, lesson in enumerate(course.lessons):
+            keys = [exercise_key(e) for e in lesson_exercises(course, index)]
+            self.assertEqual(len(keys), len(set(keys)), lesson.id)
 
 
 class ContentTests(unittest.TestCase):
@@ -224,7 +251,14 @@ class _DatabaseCase(unittest.TestCase):
     def setUp(self):
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)
-        Base.metadata.create_all(engine, tables=[JapaneseLessonProgress.__table__, JapaneseCard.__table__])
+        Base.metadata.create_all(
+            engine,
+            tables=[
+                JapaneseLessonProgress.__table__,
+                JapaneseCard.__table__,
+                JapaneseExerciseResult.__table__,
+            ],
+        )
         session = Session(engine)
         self.addCleanup(session.close)
         self.db = _Session(session)
@@ -240,6 +274,21 @@ class ProgressTests(_DatabaseCase):
 
             await services.set_lesson_completed(self.db, 1, "n5-hiragana-a-ka", False)
             self.assertEqual(set(), await services.completed_lesson_ids(self.db, 1))
+
+        asyncio.run(scenario())
+
+
+class ExerciseResultTests(_DatabaseCase):
+    def test_the_last_answer_is_kept_per_user_and_lesson(self):
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+
+        async def scenario():
+            await services.save_exercise_result(self.db, 1, "a", "k", False, "x", now)
+            await services.save_exercise_result(self.db, 1, "a", "k", True, "y", now)
+            saved = await services.exercise_results(self.db, 1, "a")
+            self.assertEqual([("k", True, "y")], [(k, r.correct, r.answer) for k, r in saved.items()])
+            self.assertEqual({}, await services.exercise_results(self.db, 2, "a"))
+            self.assertEqual({}, await services.exercise_results(self.db, 1, "b"))
 
         asyncio.run(scenario())
 

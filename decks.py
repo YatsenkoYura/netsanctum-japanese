@@ -1,4 +1,4 @@
-"""Cards for spaced repetition, built from kana tables and the word and kanji lists."""
+"""Cards for spaced repetition, built from the kana tables and the word list."""
 
 from dataclasses import dataclass
 from functools import lru_cache
@@ -33,6 +33,15 @@ class Deck:
     lesson: str | None = None
 
 
+# Words that have kanji but are ordinarily written in kana: pages show them so. The kanji still
+# count when typed. Spellings are listed as words.txt gives them.
+USUALLY_KANA = frozenset(
+    "綺麗 美味しい 煙草 椅子 眼鏡 可愛い 丁度 真っ直ぐ 余り 色々 易しい 賑やか 温い 辺 飴 被る "
+    "掛ける 差す 伯父さん 伯母さん お祖父さん お祖母さん お巡りさん 字引 一昨日 一昨年 明後日 夕べ "
+    "石鹸 醤油 葉書".split()
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Word:
     written: str
@@ -45,10 +54,15 @@ class Word:
     also: tuple[str, ...] = ()
 
     @property
+    def shown(self) -> str:
+        """The word as a Japanese text would write it."""
+        return self.kana if self.written in USUALLY_KANA else self.written
+
+    @property
     def hiragana(self) -> str:
         """The reading in hiragana, or nothing when the word is written so already."""
         reading = kana.to_hiragana(self.kana)
-        return "" if reading == self.written else reading
+        return "" if reading == self.shown else reading
 
 
 def _lines(name: str):
@@ -171,7 +185,7 @@ def _word_decks() -> tuple[Deck, Deck]:
         read.append(
             Card(
                 id=read_id,
-                front=word.written,
+                front=word.shown,
                 picture=word.picture,
                 reading=word.kana,
                 meaning=word.meaning,
@@ -184,7 +198,7 @@ def _word_decks() -> tuple[Deck, Deck]:
                 id=f"write:{word.key}",
                 front="",
                 picture=word.picture,
-                reading=word.kana if word.written == word.kana else f"{word.written} · {word.kana}",
+                reading=word.kana if word.shown == word.kana else f"{word.shown} · {word.kana}",
                 meaning=word.meaning,
                 answers=_accepted(word),
                 topic=word.topic,
@@ -193,7 +207,13 @@ def _word_decks() -> tuple[Deck, Deck]:
             )
         )
     return (
-        Deck("words", "Слова: понимать", "Японское слово → значение.", tuple(read), daily_new=12),
+        Deck(
+            "words",
+            "Слова: понимать",
+            "Японское слово → значение. Новые слова приходят по порядку уроков, 12 в день.",
+            tuple(read),
+            daily_new=12,
+        ),
         Deck(
             "write",
             "Слова: вспоминать",
@@ -216,21 +236,10 @@ def _lesson_decks(read: Deck, write: Deck):
             yield Deck(f"{prefix}-{lesson_id}", title, "", cards, len(cards), lesson_id)
 
 
-def _kanji_deck() -> Deck:
-    cards = []
-    for line in _lines("kanji.txt"):
-        if line.startswith("#"):
-            continue
-        character, meaning, onyomi, kunyomi = line.split("|")
-        cards.append(
-            Card(
-                id=f"kanji:{character}",
-                front=character,
-                reading=f"он: {onyomi or '—'} · кун: {kunyomi or '—'}",
-                meaning=meaning,
-            )
-        )
-    return Deck("kanji", "Кандзи", "Знак → значение и чтения.", tuple(cards), daily_new=5)
+@lru_cache(maxsize=1)
+def n5_kanji() -> frozenset[str]:
+    """The kanji JLPT N5 expects; words built only of them get kanji tasks."""
+    return frozenset(line.split("|")[0] for line in _lines("kanji.txt") if not line.startswith("#"))
 
 
 @lru_cache(maxsize=1)
@@ -239,6 +248,5 @@ def load_decks() -> dict[str, Deck]:
         _kana_deck("hiragana", "Хирагана", lambda text: text),
         _kana_deck("katakana", "Катакана", kana.to_katakana),
         *_word_decks(),
-        _kanji_deck(),
     )
     return {deck.id: deck for deck in (*decks, *_lesson_decks(*decks[2:4]))}
